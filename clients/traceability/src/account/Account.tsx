@@ -24,7 +24,7 @@ import { savePerson } from '../api.ts';
 import { Icon } from '../icons.tsx';
 import { MenuButton, MenuDisclosure, MenuGroup, MenuLink } from '../menu.tsx';
 import { AppBar, Section } from '../ui.tsx';
-import { ACCOUNT_EXISTS, MIN_PASSWORD, WrongPassword } from '../../../shared/account/device.ts';
+import { ACCOUNT_EXISTS, MIN_PASSWORD, readAccount, WrongPassword } from '../../../shared/account/device.ts';
 import { claimRecovered } from '../../../shared/account/recover.ts';
 import { useSession } from './session.tsx';
 import { beginAuthenticator, confirmAuthenticator, deviceLabel, requestEnrolCode, signIn, startSignIn, type SignInFailure } from '../../../shared/account/signin.ts';
@@ -101,9 +101,13 @@ export function CreateForm({ onDone, onBusy }: { onDone?: () => void; onBusy?: (
     await session.ensureSponsored().catch(() => undefined);
     // Best effort, like sponsorship: an account without its identifier yet is
     // offered it again on the Account page.
+    // The account as stored, not session.address: this handler holds the
+    // session from before the account existed, whose address is still null.
+    // Signing the profile for "null" got a 401 and saved nothing (2026-11-26).
+    const me = readAccount()?.address ?? null;
     setStep('identifying');
-    await session.withKey((k) => savePerson(k, session.address!, { first_name: firstName.trim(), last_name: lastName.trim(), birth_date: birthDate }, CHAIN_ID)).catch(() => undefined);
-    await claimIdentifier(session, country).catch(() => undefined);
+    if (me) await session.withKey((k) => savePerson(k, me, { first_name: firstName.trim(), last_name: lastName.trim(), birth_date: birthDate }, CHAIN_ID)).catch(() => undefined);
+    if (me) await claimIdentifier(session, country, me).catch(() => undefined);
     if (factor === 'totp') { setStep('authenticator'); return; }
     finish();
   }

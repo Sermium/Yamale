@@ -33,8 +33,13 @@ export function CountrySelect({ id, value, onChange }: { id: string; value: stri
 export type ClaimOutcome = 'done' | 'unavailable' | 'refused';
 
 /** Onboard the account in its country, then confirm the participant and claim the identifier. */
-export async function claimIdentifier(session: Session, country: string): Promise<ClaimOutcome> {
-  const me = session.address;
+/**
+ * `address` is for a caller holding a session from before the account existed
+ * (sign-up, in the same handler that created it): its `session.address` is
+ * still null, and the identifier would silently never be asked for.
+ */
+export async function claimIdentifier(session: Session, country: string, address: string | null = session.address): Promise<ClaimOutcome> {
+  const me = address;
   if (!me || !country) return 'refused';
   const sponsored = await session.ensureSponsored().catch(() => 'unavailable' as const);
   if (sponsored !== 'sponsored') return sponsored;
