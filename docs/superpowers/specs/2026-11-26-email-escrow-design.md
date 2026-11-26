@@ -1,6 +1,6 @@
 # Money sent to an email waits on the chain: x/emailpay
 
-Status: draft for review, 2026-11-26. Nothing here is built.
+Status: decisions taken 2026-11-26 (see the end); nothing built yet.
 
 ## What it replaces, and why
 
@@ -31,17 +31,20 @@ and is released to whichever account registers with that email.
 
 **Sender (pay).** "Send to an email". If the email already has an account, the
 money goes straight to it, as now. If not: "Kept for alice@example.com until she
-creates her Yamale account, for up to 30 days. You can take it back until then."
+creates her Yamale account, for up to 7 days. You can take it back until then."
+The sender can add a short message (up to 280 characters) for the recipient.
 The list of waiting sends comes from the chain, so it survives a cleared browser
 and another device.
 
-**Recipient.** An email from Yamale: "Amara sent you 50 USDC. Create your
-Yamale account with this address to receive it." No link to guard and no secret
-in it. Only a link to the sign-up page. They register in any Yamale app. The
-emailed code proves the address, and the money arrives in the account a few
-seconds later: "50 USDC from Amara, waited 3 days".
+**Recipient.** An email from Yamale: "Amara Diallo (amara@example.org) sent you
+50 USDC. Create your Yamale account with this address to receive it." Below it
+comes the sender's message, if there is one, set apart as "Message from
+amara@example.org". No link to guard and no secret in it. Only a link to the
+sign-up page. They register in any Yamale app. The emailed code proves the
+address, and the money arrives in the account a few seconds later, with the
+message: "50 USDC from Amara Diallo, waited 3 days".
 
-**After 30 days** with no registration, the money goes back to the sender
+**After 7 days** with no registration, the money goes back to the sender
 automatically.
 
 ## Trust model, stated plainly
@@ -100,7 +103,7 @@ message Attestor {
 
 message Params {
   repeated Attestor attestors = 1;               // all must sign a release
-  uint64 expiry_seconds = 2;                      // default 2592000 (30 days)
+  uint64 expiry_seconds = 2;                      // default 604800 (7 days)
   repeated cosmos.base.v1beta1.Coin minimums = 3; // the allowed denoms, each with its smallest amount
   uint32 max_open_per_sender = 4;                 // default 20
   uint32 max_expiries_per_block = 5;              // default 100
@@ -111,15 +114,21 @@ message Params {
 that is not on chain, so it cannot be matched against a list of addresses. Each
 `sealed` box is an ECIES box (secp256k1 ECDH + HKDF-SHA256 + ChaCha20-Poly1305,
 the construction already used in clients/shared/account/handoff.ts), sealed to
-one attestor's `seal_pubkey`. It holds `{email, salt}`, padded to 256 bytes so
-the length does not leak the address.
+one attestor's `seal_pubkey`. It holds `{email, salt, note}`, padded to 1,024
+bytes so the length leaks neither the address nor the message. `note` is the
+sender's message: at most 280 characters and 800 bytes of UTF-8, possibly empty.
+Like the address, it never appears on chain in the clear.
+
+**The sender's identity is not in the box.** The custodian takes the sender's
+name and email from its own records for the sending address, so a sender cannot
+pose as somebody else. The name comes from x/alias.
 
 ### Messages
 
 **MsgSendToEmail** `{sender, amount, commitment, sealed[]}`. Signer: sender.
 - `amount.denom` is in `minimums` and `amount` ≥ that minimum.
 - `commitment` is 32 bytes. `len(sealed)` equals `len(attestors)`, and each box is
-  at most 512 bytes.
+  at most 1,100 bytes.
 - The sender has fewer than `max_open_per_sender` open escrows.
 - The amount moves sender → module account through the bank. The **freeze and
   every send restriction apply** (x/enforcement's SendRestriction sits on the
@@ -212,15 +221,24 @@ the account's own key, like the other account requests. The service:
 1. finds the account it enrolled for that key, which has its email and its
    address;
 2. catches up;
-3. returns a signature for every open escrow indexed under that email.
+3. returns a signature for every open escrow indexed under that email, with the
+   sender's message from the box, so the app can show it when the money
+   arrives.
 
 It never signs for an email whose account it did not enrol after a verified
 code. That is the whole of the guarantee.
 
 **Telling the recipient (custodian only).** A background loop every 30 s catches
-up, and emails the recipient of each new escrow once. The email gives the
-sender's display name (x/alias name, else "A Yamale member"), the amount and the
-sign-up link. Limits:
+up, and emails the recipient of each new escrow once. The email gives:
+- the sender's name and email address, from the custodian's own records;
+- the amount;
+- the sender's message, as plain text under "Message from <sender email>",
+  never as HTML, and with no address in it turned into a link;
+- the sign-up link.
+
+The custodian sends no invitation for a sender it has not enrolled, since it
+would have no name or address to vouch for. pay only offers sending to an
+email from an enrolled account. Limits:
 - 5 invitation emails per sender per day;
 - one email per recipient per day, as a digest;
 - none to an address that bounced before.
@@ -244,15 +262,15 @@ per recipient.
 
 - **pay, sending.** Look the email up, as now.
   - If it has an account: an ordinary send.
-  - If not: draw a salt, compute the commitment, seal `{email, salt}` to each
-    attestor's `seal_pubkey` from Params, and broadcast MsgSendToEmail.
+  - If not: draw a salt, compute the commitment, seal `{email, salt, note}` to
+    each attestor's `seal_pubkey` from Params, and broadcast MsgSendToEmail.
   - The waiting list and "Take it back" (MsgCancelEmailSend) read from
-    `EscrowsBySender`. The email shown next to each item is a local note; when it
-    is missing, the list says "an email address".
+    `EscrowsBySender`. The email and the message shown next to each item are
+    kept on the device; when they are missing, the list says "an email address".
 - **Every app, receiving.** After enrolment, and at each start while signed in:
   1. ask both services to attest;
   2. if both return signatures for the same escrow, post them to the relay;
-  3. show "50 USDC from Amara arrived".
+  3. show "50 USDC from Amara Diallo arrived", with the sender's message.
 
   This also covers the race where someone registered between the lookup and the
   send.
@@ -270,6 +288,7 @@ per recipient.
 | One service is down | no release until it is back; the money is safe and the sender can still cancel |
 | A service's index is lost | rescan from the chain |
 | Sender seals a wrong or mismatched box | never released; refunded at expiry |
+| Sender uses the message to phish | it arrives as plain text, under the sender's real email address, which the custodian vouches for; the sender is a known, enrolled account |
 | Release and cancel race in one block | the first in the block wins; the second fails cleanly ("no open escrow") |
 | Sender frozen after sending | can still cancel or be refunded (a receipt); cannot send a new one |
 | Recipient frozen | receives (x/enforcement blocks sending, not receiving) |
@@ -311,15 +330,13 @@ per recipient.
 Adding a module is consensus-breaking: step 5 is a coordinated upgrade of all
 three validators, following devnet2-upgrade-run-recipe.
 
-## Decisions for the owner
+## Decisions taken (owner, 2026-11-26)
 
-1. **How long money waits:** 30 days proposed. Afterwards it returns to the
-   sender.
-2. **Smallest amount:** 1 USDC proposed (and the equivalent for each allowed
-   currency). Which currencies to allow: USDC, YML and the platform stablecoins;
-   no restricted tokens.
-3. **The optional code** (the one passed on another channel) is dropped, since
-   the registration code now proves the email. Keep it as an extra the sender can
-   add?
-4. **The sender's name in the invitation email:** proposed yes, with the x/alias
-   name.
+1. **Money waits 7 days**, then returns to the sender.
+2. **The smallest amount is 1 USDC**, or the equivalent for each allowed
+   currency. USDC, YML and the platform stablecoins are allowed; restricted
+   tokens are not.
+3. **The optional code** passed on another channel is dropped. The registration
+   code proves the email.
+4. **The invitation names the sender**, with their name and email address, and
+   carries a message the sender can add.
