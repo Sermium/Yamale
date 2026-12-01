@@ -8,6 +8,11 @@ home-screen icons) into each app. Change the logo by replacing
 `yamaletech/yamale-tech-lockup.png` and re-running the script; never edit the
 copies.
 
+**Vector versions** (2026-12-01): `yamaletech/yamale-tech-mark.svg` (the Y) and
+`yamaletech/yamale-tech-lockup.svg` (Y + YAMALE TECH), traced from the PNGs with
+a flat gold gradient. The shapes match; the brushed-metal texture is not in them.
+For print and large sizes; the apps keep the raster.
+
 The Monolith kit below (navy block, brass stem) is retired. It is kept as the
 record of the first identity, not for use.
 
