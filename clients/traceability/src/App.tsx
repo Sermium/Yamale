@@ -1,4 +1,4 @@
-import { BrowserRouter, NavLink, Route, Routes, Link, useLocation } from 'react-router-dom';
+import { BrowserRouter, NavLink, Navigate, Route, Routes, Link, useLocation } from 'react-router-dom';
 import { completeJewelReassignment, LanguagePicker, t, useLocale, type JewelView } from '@yamale/chain';
 
 import { AccountScreen, UnlockGate } from './account/Account.tsx';
@@ -33,11 +33,21 @@ import { Search } from './verify/Search.tsx';
 import { Market } from './market/Market.tsx';
 import { Icon, type IconName } from './icons.tsx';
 
+/**
+ * The front door. Somebody with an account on this device lands on it; a
+ * visitor without one lands on Verify, which also has its own address
+ * (/verify) for the tab and for anyone who links to it.
+ */
+function Home() {
+  const session = useSession();
+  return session.account ? <Navigate to="/account" replace /> : <Search />;
+}
+
 function TabBar() {
   const session = useSession();
   const [role] = useRole(session.address);
   const tabs = [
-    { to: '/', end: true, label: t('traceability.navVerify'), icon: 'verify' as IconName },
+    { to: '/verify', end: true, label: t('traceability.navVerify'), icon: 'verify' as IconName },
     { to: '/market', end: false, label: t('traceability.navMarket'), icon: 'market' as IconName },
     { to: '/jewelers', end: false, label: t('traceability.navJewelers'), icon: 'jewelers' as IconName },
     { to: '/mine', end: false, label: t('traceability.navMine'), icon: 'gem' as IconName },
@@ -120,7 +130,8 @@ export function App() {
           <div className="y-phone__screen" id="main" tabIndex={-1}>
             <OnlyOnThisDevice />
             <Routes>
-              <Route path="/" element={<Search />} />
+              <Route path="/" element={<Home />} />
+              <Route path="/verify" element={<Search />} />
               <Route path="/j/:jeweler/:jewel" element={
                 <JewelPage actions={(view, now, reload) => <CompleteReassignment view={view} now={now} reload={reload} />} />} />
               <Route path="/own/:jewel" element={<Proof />} />
