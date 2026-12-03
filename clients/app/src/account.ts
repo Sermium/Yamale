@@ -29,6 +29,7 @@ import { canonicalEmail } from '../../wallet/src/account/deposit.ts';
 import { enrol, privateKeyFromMnemonic, servicesAvailable, type EmailCode, type Services } from '../../wallet/src/account/enrol.ts';
 import { isCodeRefusal, requestEnrolCode } from '../../shared/account/signin.ts';
 import { rememberEnrolment } from '../../wallet/src/account/stored.ts';
+import { depositResetCopy } from '../../shared/account/reset.ts';
 import { fullName, readMyPerson, requestOnboarding, savePerson } from '../../shared/account/people.ts';
 import { signRequest, signRequestWithKey, type Signed } from './signing.ts';
 import {
@@ -142,7 +143,23 @@ async function nameFor(privateKey: Uint8Array, address: string, email: string): 
   return nameOf(address, email);
 }
 
+/**
+ * Leave the copy that resets a forgotten password (shared/account/reset.ts),
+ * once per account, in the background. Every way into the account passes
+ * through fromKey, so this is the one place it is needed.
+ */
+function leaveResetCopy(privateKey: Uint8Array): void {
+  const local = readAccount();
+  if (!local || local.protection !== 'enrolled' || local.resetCopy) return;
+  const copy = privateKey.slice();
+  void depositResetCopy(SERVICES, local.email, copy)
+    .then((ok) => { if (ok) updateAccount({ resetCopy: true }); })
+    .catch(() => undefined)
+    .finally(() => copy.fill(0));
+}
+
 async function fromKey(privateKey: Uint8Array, profile: Profile): Promise<Signer> {
+  leaveResetCopy(privateKey);
   const wallet = await DirectSecp256k1Wallet.fromKey(privateKey, 'yml');
   return new Signer(profile, wallet, privateKey);
 }

@@ -74,7 +74,9 @@ type server struct {
 	// enrolment possible without any one process holding two of the three.
 	role       string
 	recoveries *Recoveries
-	notifier   Notifier
+	// resets are the password resets in progress (reset.go).
+	resets   *Resets
+	notifier Notifier
 	started    time.Time
 	// now is the server's clock, and it must be the SAME clock the recoveries
 	// store stamps EligibleAt with.
@@ -195,6 +197,13 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Password resets, beside the recoveries, for the same reason.
+	resets, err := NewResets(strings.TrimRight(*dir, `/\`) + "-resets")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "custodian:", err)
+		os.Exit(1)
+	}
+
 	var notifier Notifier = refusingNotifier{}
 	if *notifyCmd != "" {
 		notifier = newCommandNotifier(*notifyCmd)
@@ -202,7 +211,7 @@ func main() {
 
 	s := &server{
 		store: store, index: index, role: *role,
-		recoveries: recoveries, notifier: notifier,
+		recoveries: recoveries, notifier: notifier, resets: resets,
 		started: time.Now(),
 		enrolNeedsEmailCode: true,
 	}
@@ -315,6 +324,16 @@ func main() {
 	guarded.HandleFunc("POST /v1/enrol", s.handleEnrol)
 	// The code that proves the email of a registration. Custodian only.
 	guarded.Handle("POST /v1/enrol/code", fast(s.handleEnrolCode))
+	// Resetting a forgotten password (reset.go): a code, a 72-hour notice the
+	// owner can stop, then the halves and a ticket; and the password itself,
+	// replaced after a reset or by somebody who knows the current one.
+	guarded.Handle("POST /v1/reset/code", fast(s.handleResetCode))
+	guarded.Handle("POST /v1/reset/start", fast(s.handleResetStart))
+	guarded.Handle("POST /v1/reset/cancel", fast(s.handleResetCancel))
+	guarded.Handle("POST /v1/reset/status", fast(s.handleResetStatus))
+	guarded.Handle("POST /v1/reset/claim", fast(s.handleResetClaim))
+	guarded.Handle("POST /v1/reset/deposit", fast(s.handleResetDeposit))
+	guarded.HandleFunc("POST /v1/password", s.handlePassword)
 	// Which account an email opens: the accounts API only, by token (lookup.go).
 	guarded.Handle("POST /v1/internal/address", fast(s.handleLookup))
 	guarded.Handle("POST /v1/enrol/start", fast(handleEnrolGone))

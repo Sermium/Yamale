@@ -14,8 +14,9 @@
  *
  * No seed phrase. If the person also enrols the account with the custodian
  * and recovery services (session.tsx, protect), a lost phone can be recovered
- * through the platform's operator-run recovery. A forgotten password cannot:
- * nobody holds it.
+ * through the platform's operator-run recovery. A forgotten password is reset
+ * through both services after a 72-hour notice (reset.ts), from the reset copy
+ * the device leaves with them.
  */
 
 import { secp256k1 } from '@noble/curves/secp256k1';
@@ -46,6 +47,8 @@ export interface StoredAccount {
    * existed asks again. Absent in accounts stored before it existed.
    */
   sponsorList?: number;
+  /** Whether this device has left a reset copy of the key with both services (reset.ts). */
+  resetCopy?: boolean;
 }
 
 export const MIN_PASSWORD = 10;
@@ -141,6 +144,22 @@ export async function unlockAccount(account: StoredAccount, password: string): P
     throw new WrongPassword();
   }
   return key;
+}
+
+/**
+ * Seal the stored account again under a new password, after a reset or a
+ * change. Everything else about it stays as it was.
+ */
+export async function resealAccount(privateKey: Uint8Array, password: string,
+  store: KeyStore = browserStore()): Promise<StoredAccount> {
+  if (password.length < MIN_PASSWORD) throw new Error(`a password needs at least ${MIN_PASSWORD} characters`);
+  const current = readAccount(store);
+  if (!current || addressOfPublicKey(compressedPublicKey(privateKey)) !== current.address) {
+    throw new Error('this key is not the account on this device');
+  }
+  const next = { ...current, sealed: toWire(await seal(privateKey, password)) };
+  write(next, store);
+  return next;
 }
 
 export function updateAccount(patch: Partial<StoredAccount>, store: KeyStore = browserStore()): StoredAccount {

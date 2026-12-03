@@ -62,6 +62,9 @@ type Account struct {
 	Frozen bool `json:"frozen,omitempty"`
 	// FrozenReason is shown to whoever tries to sign.
 	FrozenReason string `json:"frozen_reason,omitempty"`
+	// ResetCopy is this service's part of the copy that resets a forgotten
+	// password (reset.go), sealed. Empty until the device deposits one.
+	ResetCopy []byte `json:"reset_copy,omitempty"`
 }
 
 // Store is the custodian's accounts, sealed at rest.

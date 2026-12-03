@@ -29,6 +29,7 @@ import { claimRecovered } from '../../../shared/account/recover.ts';
 import { useSession } from './session.tsx';
 import { beginAuthenticator, confirmAuthenticator, deviceLabel, requestEnrolCode, signIn, startSignIn, type SignInFailure } from '../../../shared/account/signin.ts';
 import { PasswordField } from '../../../shared/account/PasswordField.tsx';
+import { cancelResetWithKey, resetStatus } from '../../../shared/account/reset.ts';
 import { biometricsAvailable, biometricsFor, disableBiometrics, enableBiometrics, unlockWithBiometrics, type BiometricMode } from '../../../shared/account/biometric.ts';
 
 const lang = () => (typeof document !== 'undefined' ? document.documentElement.lang : '') || 'en';
@@ -235,6 +236,9 @@ type SignInStep =
   | { kind: 'code'; factor: 'email'; nonce: string; issued: number };
 
 /** Email and password, then the code: both sealed copies come back and open here. */
+/** Forgot password: the reset runs on the accounts page, which offers the way back here. */
+const forgotUrl = () => accountsSettingsUrl(location) + '#forgot';
+
 export function SignInForm({ onDone }: { onDone?: () => void }) {
   const uid = useId();
   const session = useSession();
@@ -289,6 +293,7 @@ export function SignInForm({ onDone }: { onDone?: () => void }) {
         <PasswordField id={uid + '-pw'} className="bigfield" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         {failureNote}
         <button className="btn btn--primary" disabled={busy}>{busy ? t('traceability.signingIn') : t('traceability.signInNext')}</button>
+        <a className="btn btn--quiet" href={forgotUrl()}>{t('reset.forgotLink')}</a>
       </form>
     );
   }
@@ -379,7 +384,51 @@ export function UnlockForm({ onDone }: { onDone?: () => void }) {
       <button className={bio ? 'btn' : 'btn btn--primary'} disabled={state === 'busy'}>
         {state === 'busy' ? t('traceability.opening') : t('traceability.openButton')}
       </button>
+      <a className="btn btn--quiet" href={forgotUrl()}>{t('reset.forgotLink')}</a>
+      {/* A password reset or changed elsewhere does not reach this device's copy,
+          which stays sealed under the old one. Signing in again fetches the account
+          with the new password; nothing is lost, the account is with the services. */}
+      {state === 'wrong' && session.account?.protection === 'enrolled' && (<>
+        <p className="hint">{t('reset.signInAgainHint')}</p>
+        <button type="button" className="btn btn--quiet" onClick={() => session.forget()}>{t('reset.signInAgain')}</button>
+      </>)}
     </form>
+  );
+}
+
+/**
+ * A password reset in progress for this account, seen from a device where it is
+ * open: shown at the top of the account page, with a way to stop it.
+ */
+function ResetWatch({ email }: { email: string }) {
+  const session = useSession();
+  const [open, setOpen] = useState<{ id: string; readyAt: number } | null>(null);
+  const [state, setState] = useState<'idle' | 'busy' | 'stopped' | 'failed'>('idle');
+  useEffect(() => {
+    let live = true;
+    const key = session.withKey((k) => k.slice());
+    void resetStatus(SERVICES, email, key).then((st) => {
+      key.fill(0);
+      if (live && st?.open && st.id && st.readyAt) setOpen({ id: st.id, readyAt: st.readyAt });
+    });
+    return () => { live = false; };
+    // Asked once per opening of the page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [email]);
+  if (state === 'stopped') return <p className="banner banner--ok" role="status">{t('reset.stopped')}</p>;
+  if (!open) return null;
+  return (
+    <div className="banner banner--warn stack" role="alert">
+      <p>{t('reset.openBanner', { when: new Date(open.readyAt).toLocaleString(lang(), { dateStyle: 'full', timeStyle: 'short' }) })}</p>
+      {state === 'failed' && <p>{t('reset.cancelFailed')}</p>}
+      <button type="button" className="btn btn--primary" disabled={state === 'busy'} onClick={async () => {
+        setState('busy');
+        const key = session.withKey((k) => k.slice());
+        const ok = await cancelResetWithKey(SERVICES, email, key, open.id);
+        key.fill(0);
+        setState(ok ? 'stopped' : 'failed');
+      }}>{t('reset.stop')}</button>
+    </div>
   );
 }
 
@@ -568,6 +617,7 @@ export function AccountScreen() {
           </div>
         )}
         {a && !setup && session.unlocked && (<>
+          {a.protection === 'enrolled' && <ResetWatch email={a.email} />}
           <header className="profile">
             <span className="profile__avatar" aria-hidden="true">{(a.email || '?').charAt(0).toUpperCase()}</span>
             <div className="profile__text">

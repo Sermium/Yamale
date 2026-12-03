@@ -22,6 +22,7 @@ import { protectionOutcome } from '../../../shared/account/protection.ts';
 import { takeHandoffKey } from '../../../shared/account/handoff.ts';
 import { addressOfPublicKey, compressedPublicKey } from '../../../sdk/src/jewel.ts';
 import { isCodeRefusal } from '../../../shared/account/signin.ts';
+import { depositResetCopy } from '../../../shared/account/reset.ts';
 
 /** The sponsor's current message list version (traceabilityapi ownerList). */
 export const SPONSOR_LIST = 4;
@@ -92,7 +93,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     timer.current = window.setTimeout(lock, IDLE_MS);
   }, [lock]);
 
-  const hold = useCallback((k: Uint8Array) => { key.current?.fill(0); key.current = k; setUnlocked(true); touch(); }, [touch]);
+  // A forgotten password is reset from the copy the device leaves with both
+  // services (shared/account/reset.ts). Left once per account, in the
+  // background, the first time the open key is in hand after it is enrolled.
+  const leaveResetCopy = useCallback((k: Uint8Array) => {
+    const current = readAccount();
+    if (!current || current.protection !== 'enrolled' || current.resetCopy) return;
+    const copy = k.slice();
+    void depositResetCopy(SERVICES, current.email, copy)
+      .then((ok) => { if (ok) setAccount(updateAccount({ resetCopy: true })); })
+      .catch(() => undefined)
+      .finally(() => copy.fill(0));
+  }, []);
+
+  const hold = useCallback((k: Uint8Array) => {
+    key.current?.fill(0); key.current = k; setUnlocked(true); touch(); leaveResetCopy(k);
+  }, [touch, leaveResetCopy]);
 
   // An account handed over by accounts.yamaletech.com right after signing in
   // there brings its open key: it opens at once, in memory only.
@@ -143,8 +159,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     rememberEnrolment({ address: done.address, email: current.email, holding: done.deviceHolding,
       enrolledAt: new Date().toISOString() });
     setAccount(updateAccount({ protection: 'enrolled' }));
+    if (key.current) leaveResetCopy(key.current);
     return 'enrolled' as const;
-  }, []);
+  }, [leaveResetCopy]);
 
   const submitWith = useCallback(async (messages: EncodeObject[], granter: string | null) => {
     const wallet = await withKey((k) => DirectSecp256k1Wallet.fromKey(k, 'yml'));

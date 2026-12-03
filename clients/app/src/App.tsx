@@ -473,6 +473,8 @@ function Welcome({ onSignedIn }: { onSignedIn: (s: Signer, previous?: Previous) 
       <button className="linkish" onClick={() => setMode(mode === 'up' ? 'in' : 'up')}>
         {mode === 'up' ? t('app.haveAccount') : t('app.noAccountYet')}
       </button>
+      {/* The reset runs on the accounts page, which offers the way back here. */}
+      {mode === 'in' && <a className="linkish" href={accountsSettingsUrl(location) + '#forgot'}>{t('reset.forgotLink')}</a>}
 
       <div className="lang-row"><LanguagePicker className="lang" /></div>
     </div>

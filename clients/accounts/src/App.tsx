@@ -21,6 +21,8 @@ import { APPS, appOrigin, returnFrom, sealForApp } from '../../shared/account/ha
 import { deviceLabel, signIn, startSignIn, type SignInFailure, type Started } from '../../shared/account/signin.ts';
 import type { Services } from '../../wallet/src/account/enrol.ts';
 import { TwoStep } from './TwoStep.tsx';
+import { CancelReset, ChangePassword, ForgotPassword, leaveResetCopy } from './Reset.tsx';
+import { parseCancelLink, pendingReset } from '../../shared/account/reset.ts';
 import { PasswordField } from '../../shared/account/PasswordField.tsx';
 
 const SERVICES: Services = { custodianUrl: '/api/custodian', recoveryUrl: '/api/recovery' };
@@ -191,6 +193,9 @@ export function App() {
   const [request] = useState(readRequest);
   // Opened from an app's settings: the way back to it, on every screen of this page.
   const [from] = useState(() => returnFrom(location.search));
+  // The notice's "stop it" link, and "forgot your password" from any app (#forgot).
+  const [cancelLink] = useState(() => parseCancelLink(location.hash));
+  const [forgot, setForgot] = useState(() => location.hash === '#forgot' || !!pendingReset());
   const [account, setAccount] = useState<StoredAccount | null>(() => readAccount());
   // The key of an account signed in on this page just now, for its hand-off only.
   const [openKey, setOpenKey] = useState<Uint8Array | null>(null);
@@ -203,12 +208,18 @@ export function App() {
   }
 
   let body;
-  if (request === 'invalid') {
+  if (cancelLink) {
+    body = <CancelReset services={SERVICES} link={cancelLink} />;
+  } else if (forgot && (!account || !openKey)) {
+    body = <ForgotPassword services={SERVICES} onBack={() => setForgot(false)}
+                           onDone={(a, k) => { setAccount(a); setOpenKey(k); setForgot(false); }} />;
+  } else if (request === 'invalid') {
     body = <p className="note note--warn" role="alert">{t('accounts.invalidRequest')}</p>;
   } else if (!account) {
     body = (<>
       <p className="lede">{request ? t('accounts.signInFor', { app: APPS[request.origin] }) : t('accounts.signInLede')}</p>
-      <SignIn onDone={(a, k) => { setAccount(a); setOpenKey(k); }} />
+      <SignIn onDone={(a, k) => { setAccount(a); setOpenKey(k); leaveResetCopy(SERVICES, a.email, k); }} />
+      <button type="button" className="btn btn--quiet" onClick={() => setForgot(true)}>{t('reset.forgotLink')}</button>
       <p className="hint">{t('accounts.noAccountYet')}</p>
     </>);
   } else if (request) {
@@ -218,6 +229,7 @@ export function App() {
       <p className="lede">{t('accounts.signedInHere', { email: account.email })}</p>
       <AccountsBiometrics account={account} />
       <TwoStep email={account.email} services={SERVICES} lang={lang()} />
+      <ChangePassword services={SERVICES} account={account} />
       <button type="button" className="btn btn--quiet" onClick={forget}>{t('accounts.forgetHere')}</button>
     </>);
   }

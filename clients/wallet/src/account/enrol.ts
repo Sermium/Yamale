@@ -291,7 +291,7 @@ async function post(
 }
 
 /** Byte arrays as base64, which is how Go marshals `[]byte` into JSON. */
-function encodeHolding(h: Holding) {
+export function encodeHolding(h: Holding) {
   return {
     role: h.role,
     salt: base64(h.salt),
@@ -303,7 +303,7 @@ function encodeHolding(h: Holding) {
   };
 }
 
-function base64(bytes: Uint8Array): string {
+export function base64(bytes: Uint8Array): string {
   let binary = '';
   for (const b of bytes) binary += String.fromCharCode(b);
   return btoa(binary);
