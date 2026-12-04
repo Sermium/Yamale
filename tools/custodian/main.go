@@ -127,6 +127,9 @@ func main() {
 	notifyCmd := flag.String("notify-command", "", "program run to notify an account holder; without it recovery refuses to start")
 	signinKeyFile := flag.String("signin-code-key-file", "", "file holding the 32-byte key for emailed sign-in codes, the same at both services")
 	smtpConfig := flag.String("smtp-config", "", "file configuring the SMTP submission that sends sign-in codes (custodian only)")
+	tlsCert := flag.String("tls-cert-file", "", "serve HTTPS with this certificate, X25519MLKEM768 only (tls.go); with --tls-key-file")
+	tlsKey := flag.String("tls-key-file", "", "the private key for --tls-cert-file")
+	plainListen := flag.String("plain-listen", "", "also serve plain HTTP here, for a proxy on this host; loopback addresses only")
 	importShare := flag.String("import", "", "enrol an account from a holding file and exit")
 	importEmail := flag.String("import-email", "", "the email to index the imported account under")
 	importPassword := flag.String("import-password", "", "the password for the imported account")
@@ -351,6 +354,27 @@ func main() {
 		// the work, and a timeout tuned to the happy path is a timeout that
 		// starts cutting off real requests on a loaded host.
 		WriteTimeout: 1 * time.Minute,
+	}
+	if *plainListen != "" {
+		if err := loopbackOnly(*plainListen); err != nil {
+			log.Fatal(err)
+		}
+		plain := &http.Server{Addr: *plainListen, Handler: srv.Handler, ReadHeaderTimeout: srv.ReadHeaderTimeout,
+			ReadTimeout: srv.ReadTimeout, WriteTimeout: srv.WriteTimeout}
+		go func() { log.Fatal(plain.ListenAndServe()) }()
+		log.Printf("also serving plain HTTP on %s (loopback)", *plainListen)
+	}
+	if *tlsCert != "" || *tlsKey != "" {
+		cfg, err := hybridTLSConfig(*tlsCert, *tlsKey)
+		if err != nil {
+			log.Fatal(err)
+		}
+		srv.TLSConfig = cfg
+		log.Printf("serving HTTPS on %s, X25519MLKEM768 only", *listen)
+		if err := srv.ListenAndServeTLS("", ""); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 	if err := srv.ListenAndServe(); err != nil {
 		log.Fatal(err)

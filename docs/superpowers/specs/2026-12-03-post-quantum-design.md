@@ -94,6 +94,26 @@ account, but a password is worth having for its own sake.
 - A plain-HTTP request to the old port gets no answer.
 - A sign-in still works end to end.
 
+**Done 2026-12-04.** The service code is in `tools/custodian/tls.go`. The gate's
+settings are in `deploy/yamale-us/gate/recovery-tls.conf`.
+
+- **Handshakes, from yamale-us:**
+  - X25519MLKEM768 is negotiated and the pinned certificate verifies.
+  - X25519 alone and P-256 alone each end in a handshake-failure alert.
+- **Plain HTTP on the tailnet port** gets a 400 ("HTTP request to an HTTPS
+  server") and never reaches a handler.
+- **Through the gate:**
+  - the health check answers 200 on accounts.yamaletech.com and
+    traceability.yamaletech.com;
+  - a sign-in with a wrong password reaches the service and gets its own 401.
+  - A sign-in that succeeds has not yet been run by a person.
+- **One addition:** the Pi's own nginx, which serves the funnel demo, cannot
+  do ML-KEM (OpenSSL 3.0). It now reaches the service on a second, plain
+  listener that accepts only a literal loopback address (`--plain-listen
+  127.0.0.1:8101`). Loopback traffic never leaves the machine.
+- **Rollback:** the previous binary, `recovery.env` and the Pi's nginx snippet
+  are kept as `.prev-20261204`.
+
 ### Step 2: payment details
 
 - **x/alias viewing keys.** A new field, `mlkem_public_key` (1,184 bytes,

@@ -130,6 +130,39 @@ custodian --dir ... --sealing-key-file ... --pepper-file ... \
 It prints the account's bech32 address and exits, and refuses a share that is
 not this deployment's role.
 
+### When the proxy is on another machine
+
+Every request to this service carries a password, so the hop from the proxy to
+it matters. On loopback there is nothing to record. Across a network there is,
+and a tunnel whose keys come from Curve25519 alone (WireGuard) can be recorded
+today and read once elliptic curves fall. So the service can serve HTTPS
+itself:
+
+```bash
+custodian --role recovery ... \
+          --listen <tailnet address>:8100 \
+          --tls-cert-file /etc/yamale/recovery-tls.crt \
+          --tls-key-file /etc/yamale/recovery-tls.key \
+          --plain-listen 127.0.0.1:8101
+```
+
+- **The key exchange is X25519 combined with ML-KEM-768 (`X25519MLKEM768`), and
+  nothing else.** It is TLS 1.3 only. A client offering only classical groups is
+  refused rather than served, because a fallback would let anybody able to
+  strip the hybrid share get the connection this exists to retire.
+- **The certificate is self-signed** (`openssl req -x509 -newkey ec -pkeyopt
+  ec_paramgen_curve:P-256 -subj /CN=recovery.yamale.internal -addext
+  subjectAltName=DNS:recovery.yamale.internal`). The proxy pins it as its only
+  trust anchor. Its signature is classical, which is fine: a signature cannot
+  be harvested and broken later.
+- **`--plain-listen` adds a plain-HTTP listener for a proxy on the same host**,
+  here the Pi's own nginx, whose OpenSSL 3.0 has no ML-KEM. It accepts a
+  literal loopback address only and refuses anything else at start-up.
+
+The gate on yamale-us is the remote client; its settings are in
+`deploy/yamale-us/gate/recovery-tls.conf`. The reasoning is in
+`docs/superpowers/specs/2026-12-03-post-quantum-design.md`, step 1.
+
 ## Enrolment
 
 A member of the public creating an account, without any single service ever
@@ -531,9 +564,10 @@ This list is longer than the feature list, and that is the honest shape of it.
   nothing here does.
 - **Accounts enrolled under the old scheme cannot be read.** They would have to
   enrol again. A migration is possible in principle and is not built.
-- **No transport security of its own.** It listens on loopback by default and
-  expects to sit behind something that terminates TLS. It authenticates the
-  account, not the network.
+- **No public-facing TLS.** It listens on loopback by default and expects to
+  sit behind something that terminates the visitor's TLS. It can serve TLS to
+  its own proxy across a network (see "When the proxy is on another machine"),
+  but it authenticates the account, not the network.
 - **No notification of an enrolment either.** Somebody enrolling an email that
   its owner has not yet used will not be noticed by that owner.
 

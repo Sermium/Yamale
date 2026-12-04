@@ -9,6 +9,11 @@
 # a sed that matched nothing leaves a route pointing at the old host and every
 # request through it fails with a 502 that looks like an outage.
 #
+# The hop to recovery is HTTPS, hybrid post-quantum only (recovery-tls.conf).
+# The service's self-signed certificate is copied from the Pi, public half only:
+#   ssh yamale-pi 'cat /etc/yamale/recovery-tls.crt' | ssh yamale-us \
+#     'sudo install -m 644 /dev/stdin /etc/yamale/gate/private/recovery-tls.crt'
+#
 # The supervisors' password file is copied from the VM by hand, never from git:
 #   ssh vm 'sudo cat /etc/nginx/yamale-supervisors' | ssh yamale-us \
 #     'sudo install -D -m 640 -g 101 /dev/stdin /etc/yamale/gate/yamale-supervisors'
@@ -24,18 +29,22 @@ for f in yamale-headers.conf yamale-api.conf yamale-visibility.conf yamale-rpc.c
   tr -d '\r' < "$SRC/$f" > "$T/snippets/$f"
 done
 tr -d '\r' < traceability.conf > "$T/snippets/traceability.conf"
+tr -d '\r' < recovery-tls.conf > "$T/snippets/recovery-tls.conf"
 tr -d '\r' < "$SRC/yamale-account.conf" \
   | sed -e 's#http://100\.117\.244\.96:8099/#http://127.0.0.1:8099/#g' \
-        -e 's#http://127\.0\.0\.1:8100/#http://100.68.207.17:8100/#g' \
+        -e 's#proxy_pass http://127\.0\.0\.1:8100/\([^;]*\);#proxy_pass https://100.68.207.17:8100/\1;\n    include /etc/nginx/snippets/recovery-tls.conf;#' \
   > "$T/snippets/yamale-account.conf"
 grep -q '100\.117\.244\.96' "$T/snippets/yamale-account.conf" && { echo "custodian route still points at the VM"; exit 1; }
 [ "$(grep -c 'proxy_pass http://127.0.0.1:8099/' "$T/snippets/yamale-account.conf")" -ge 2 ] || { echo "custodian routes not rewritten"; exit 1; }
-grep -q 'proxy_pass http://100.68.207.17:8100/' "$T/snippets/yamale-account.conf" || { echo "recovery route not rewritten"; exit 1; }
+grep -q 'http://[^ ]*:8100' "$T/snippets/yamale-account.conf" && { echo "a recovery route is still plain HTTP"; exit 1; }
+[ "$(grep -c 'proxy_pass https://100.68.207.17:8100/' "$T/snippets/yamale-account.conf")" -ge 2 ] || { echo "recovery routes not rewritten"; exit 1; }
+[ "$(grep -c 'include /etc/nginx/snippets/recovery-tls.conf;' "$T/snippets/yamale-account.conf")" -ge 2 ] || { echo "recovery routes lack TLS settings"; exit 1; }
 tr -d '\r' < nginx.conf > "$T/nginx.conf"
 tr -d '\r' < docker-compose.yml > "$T/docker-compose.yml"
 
 tar czf - -C "$T" . | ssh "$HOST" 'set -eo pipefail
 sudo test -f /etc/yamale/gate/yamale-supervisors || { echo "missing /etc/yamale/gate/yamale-supervisors (see the header of this script)"; exit 1; }
+sudo test -f /etc/yamale/gate/private/recovery-tls.crt || { echo "missing /etc/yamale/gate/private/recovery-tls.crt (see the header of this script)"; exit 1; }
 S=$(mktemp -d); trap "sudo rm -r \"\$S\"" EXIT
 tar xzf - -C "$S"
 # Validate the new configuration in a throwaway container before it replaces
@@ -62,6 +71,7 @@ sleep 2
 curl -s -o /dev/null -w "rpc   /api/rpc/status          %{http_code}\n" http://127.0.0.1:8081/api/rpc/status
 curl -s -o /dev/null -w "rest  /api/rest/cosmos/base/... %{http_code}\n" http://127.0.0.1:8081/api/rest/cosmos/base/tendermint/v1beta1/node_info
 curl -s -o /dev/null -w "rest  unlisted path (deny)     %{http_code}\n" http://127.0.0.1:8081/api/rest/cosmos/upgrade/v1beta1/current_plan
+curl -s -o /dev/null -w "recovery /api/recovery/v1/health  %{http_code}\n" http://127.0.0.1:8081/api/recovery/v1/health
 # Before the traceability app is installed, nginx finds nothing in the empty /srv/traceability:
 # / answers 403 (directory index forbidden), /j/1/1 answers 500 (the index.html
 # fallback loops on a missing file) and the API 502; these only print.
