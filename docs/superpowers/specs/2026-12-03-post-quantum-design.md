@@ -1,0 +1,160 @@
+# Post-quantum: making Yamale's encryption hybrid
+
+Status: for review, 2026-12-04. Nothing here is built. The step 1 path and the
+TypeScript library were checked against the running hosts and the published
+package on 2026-12-04.
+
+## Why now
+
+This week three things happened:
+
+- **Anthropic (Monday).** It announced research on theoretical attacks against
+  post-quantum algorithms. It says this has no practical consequence for
+  systems today, and it recommends hybrid setups that can be switched quickly if
+  a method is found weak.
+- **NSA (Wednesday 2 December).** It told national security systems to
+  "immediately accelerate" the move to post-quantum cryptography. Its reason is
+  that adversaries are already collecting encrypted data to decrypt once they
+  can.
+- **Industry (same day).** Amazon, Anthropic, Apple, Cloudflare, Google,
+  Microsoft, OpenAI and Oracle jointly urged a quick move to the NIST
+  post-quantum standards.
+
+No current algorithm has been broken. NSA, CISA and ONCD say recent advances
+"do not present an immediate and widespread threat". The risk that matters for
+us now is **harvest now, decrypt later**: anything encrypted with classical keys
+and kept somewhere can be read once a quantum computer exists.
+
+Sources:
+[Breaking Defense](https://breakingdefense.com/2026/12/nsa-urges-immediate-shift-to-post-quantum-encryption-for-national-security-systems/),
+[PYMNTS](https://www.pymnts.com/cybersecurity/2026/tech-giants-urge-companies-to-adopt-post-quantum-cryptography/),
+[Google Research, March 2026](https://research.google/blog/safeguarding-cryptocurrency-by-disclosing-quantum-vulnerabilities-responsibly/)
+(elliptic-curve keys breakable with under 1,450 logical qubits; Google's
+migration timeline is 2029).
+
+## The rule we adopt
+
+- **Hybrid, never post-quantum alone.** Every key agreement combines X25519
+  with ML-KEM-768 (NIST FIPS 203), as **X-Wing**: the IETF hybrid KEM
+  (draft-connolly-cfrg-xwing-kem) that browsers' TLS already uses in substance.
+  An attacker must break both. If ML-KEM falls, which is the risk Anthropic's
+  work points at, we are back to today's security, not below it.
+- **Every format carries a version.** Changing algorithm is a new version
+  number, never a reinterpretation of old bytes.
+- **Symmetric stays as it is.** ChaCha20-Poly1305, AES-256-GCM, SHA-256, HMAC,
+  Argon2id, scrypt and secret sharing are not meaningfully weakened by quantum
+  computers at the sizes we use.
+
+## What we found (measured 2026-12-03)
+
+| Area | Today | Exposure | Action |
+| --- | --- | --- | --- |
+| Public websites (Cloudflare + Caddy) | negotiate X25519MLKEM768 | none | none: checked on pay, traceability, accounts, yamaletech.com, yamalelegal.com |
+| SSH to yamale-us / Pi / this PC | mlkem768x25519 / sntrup761x25519 / mlkem768x25519 | none | none |
+| yamale-us → Pi (account recovery service) over the tailnet | WireGuard, Curve25519 only | **high**: passwords and holdings cross it at every sign-in | step 1 |
+| Payment details (x/paymsg envelopes, x/alias viewing keys) | X25519 | **high**: kept for years by participants and regulators | step 2 |
+| Card vault boxes (traceability API) | secp256k1 ECDH | medium: card secrets live until the piece is sold | step 3 |
+| Account hand-off between apps | secp256k1 ECDH | low: carried in the page address, never sent to a server | step 3 |
+| Email escrow (x/emailpay, designed, not built) | secp256k1 ECDH in the design | would be high: stored on chain | step 3: design it hybrid before building |
+| Password reset (designed) | symmetric split | none | none |
+| Account sealing, service storage, backups, TOTP, PIN | symmetric | none | none |
+| Signatures: chain accounts (secp256k1), validators (ed25519), signed requests | classical | none today: a signature can only be forged once a quantum computer exists, not harvested | step 4 |
+
+## Steps
+
+### Step 1: the tailnet hop to the Pi
+
+Every request to the recovery service, whether sign-in, setting an
+authenticator, change password or reset, carries the password or the new one
+in its body. The browser's TLS ends at yamale-us. The gate (nginx in Docker)
+then forwards `/api/recovery/` to the Pi as plain HTTP inside WireGuard. This
+was checked 2026-12-04 in `deploy/yamale-us/gate/deploy-gate.sh`.
+WireGuard's key exchange is Curve25519 only, so a recording of that tunnel
+could be decrypted later. It would yield passwords in clear, plus the recovery
+service's shares and reset halves. Those are not enough alone to open an
+account, but a password is worth having for its own sake.
+
+**Fix:**
+
+- **The recovery service** (Go 1.26) serves HTTPS itself, with a self-signed
+  certificate. Go's server offers X25519MLKEM768 by default.
+- **The gate** proxies to `https://` and verifies that exact certificate
+  (`proxy_ssl_verify on`, `proxy_ssl_trusted_certificate`). It also forces the
+  hybrid group (`proxy_ssl_conf_command Groups X25519MLKEM768`), so a
+  downgrade fails instead of falling back. The gate runs nginx 1.30.8 on
+  OpenSSL 3.5.9, which has ML-KEM built in.
+- **The tunnel** then becomes only the second layer.
+- **The plain-HTTP listener** on the Pi is removed.
+
+**Check:**
+
+- `openssl s_client -groups X25519MLKEM768` from yamale-us (OpenSSL 3.5.5)
+  completes the handshake with the Pi.
+- The same with `-groups X25519` alone is refused.
+- A plain-HTTP request to the old port gets no answer.
+- A sign-in still works end to end.
+
+### Step 2: payment details
+
+- **x/alias viewing keys.** A new field, `mlkem_public_key` (1,184 bytes,
+  ML-KEM-768), beside the X25519 key. A participant re-registers a key version
+  that carries both.
+- **x/paymsg envelopes.** Envelope version 2 wraps the content key with X-Wing
+  for every recipient whose key version has both halves. Version 1 stays
+  readable for ever.
+- **Chain upgrade.** This needs one: I submit the proposal and you vote.
+- **Old envelopes.** Envelopes already written stay classical. Re-sealing them
+  needs each recipient to open and re-wrap, so it is offered as a tool, not
+  forced.
+
+### Step 3: the app-level boxes
+
+- **Card vault and hand-off.** Both move to X-Wing. Each account gets an
+  X25519 + ML-KEM-768 key pair derived from its account key (HKDF, label
+  `yamale/kem/v1`), so nothing new has to be stored or backed up. Members
+  publish the public half through the accounts API. Box format version 2; old
+  boxes are re-sealed the next time a member opens the vault.
+- **Email escrow spec.** It switches its sealed boxes to X-Wing before any code
+  is written.
+
+### Step 4: signatures (planning, not building)
+
+Signatures cannot be harvested, so they are not urgent. They become urgent the
+moment a large quantum computer exists, and the chain's are the hardest part:
+
+- **The SDK.** Cosmos SDK has no post-quantum key type. Adding one, ML-DSA-65
+  (FIPS 204), or hybrid secp256k1 + ML-DSA, means a custom public-key type, the
+  ante handler, wallets and the explorer. ML-DSA signatures are about 3.3 KB
+  against 64 bytes, so fees and block sizes change.
+- **Exposed keys.** An account's public key is exposed at its first
+  transaction, so every active account is exposed.
+- **Validators.** CometBFT validator keys (ed25519) need the same, upstream.
+
+**Proposed:** a separate design in 2027, aligned with Google's 2029 horizon and
+the NSA's 2030 deadline, starting with the signed requests to our own services,
+which we fully control.
+
+## Libraries
+
+- **Go.** Standard library `crypto/mlkem` (Go 1.24+; we run 1.26), `crypto/ecdh`
+  (X25519), `crypto/sha3`. X-Wing is about 40 lines on top of them.
+- **TypeScript.** `@noble/post-quantum` 0.7.1 (published 2026-08-27), from the
+  same family as the `@noble` libraries we already use.
+  - X-Wing is exported as `ml_kem768_x25519` from `@noble/post-quantum/hybrid.js`.
+    Its combiner uses X-Wing's `\.//^\` label, checked in the package source on
+    2026-12-04.
+  - `ml_kem768` is exported from `ml-kem.js`.
+  - The Go and TypeScript X-Wing must still be proved byte-identical by the
+    shared vectors before either is used.
+- **Keeping them in step.** A shared test vector file, like the existing
+  `testdata/vectors/confidentiality.json`, holds the two languages to the same
+  bytes.
+
+## Decisions for the owner
+
+1. The order: step 1 (tailnet hop), then 2 (payment details), then 3 (app
+   boxes and escrow spec), with step 4 as a design for 2027.
+2. Hybrid X25519 + ML-KEM-768 everywhere (not ML-KEM alone, and not
+   ML-KEM-1024 for now).
+3. Whether step 2's chain upgrade waits for the email escrow upgrade, so
+   validators upgrade once for both.
