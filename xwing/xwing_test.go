@@ -167,6 +167,17 @@ func TestValidatePublicKey(t *testing.T) {
 	if err := ValidatePublicKey(zeroX); err == nil {
 		t.Fatal("an all-zero X25519 half was accepted")
 	}
+	// u = 1 is a low-order point: it parses, but X25519 against it is all
+	// zero, so every Encapsulate to such a key would fail.
+	lowOrder := append([]byte(nil), k.PublicKey()...)
+	copy(lowOrder[mlkem.EncapsulationKeySize768:], make([]byte, 32))
+	lowOrder[mlkem.EncapsulationKeySize768] = 1
+	if err := ValidatePublicKey(lowOrder); err == nil {
+		t.Fatal("a low-order X25519 half (u = 1) was accepted")
+	}
+	if _, _, err := Encapsulate(lowOrder); err == nil {
+		t.Fatal("Encapsulate succeeded to a low-order key")
+	}
 	// 0xFFF in the first 12-bit coefficient is above q = 3329, which FIPS 203
 	// requires an encapsulation key check to refuse.
 	badM := append([]byte(nil), k.PublicKey()...)

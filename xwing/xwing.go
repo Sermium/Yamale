@@ -23,7 +23,6 @@ import (
 	"crypto/mlkem"
 	"crypto/rand"
 	"crypto/sha3"
-	"errors"
 	"fmt"
 )
 
@@ -41,7 +40,18 @@ const (
 // label is X-Wing's domain separator, the six ASCII bytes \.//^\ (backslash,
 // dot, slash, slash, caret, backslash). It is a raw string literal because
 // every other form of it has been mangled by an editor or a shell at least once.
-var label = []byte(`\.//^\`)
+const label = `\.//^\`
+
+// probe is a fixed private key used only by ValidatePublicKey: X25519 against
+// it fails exactly when the shared point is all zero, which is every low-order
+// point. Its value matters to nothing else.
+var probe = func() *ecdh.PrivateKey {
+	k, err := ecdh.X25519().NewPrivateKey(bytes.Repeat([]byte{0x2a}, 32))
+	if err != nil {
+		panic(err)
+	}
+	return k
+}()
 
 // PrivateKey is an X-Wing decapsulation key.
 type PrivateKey struct {
@@ -92,6 +102,8 @@ func (k *PrivateKey) X25519() *ecdh.PrivateKey { return k.x }
 //
 // ML-KEM rejects implicitly: a ciphertext made for somebody else yields a
 // pseudo-random secret, not an error. The caller's AEAD is what refuses it.
+// The one exception is an X25519 ephemeral ct_X that is a low-order point,
+// which is an error; that depends only on the public ct_X, never on the key.
 func (k *PrivateKey) Decapsulate(ciphertext []byte) ([]byte, error) {
 	if len(ciphertext) != CiphertextSize {
 		return nil, fmt.Errorf("an X-Wing ciphertext is %d bytes, got %d", CiphertextSize, len(ciphertext))
@@ -116,7 +128,9 @@ func (k *PrivateKey) Decapsulate(ciphertext []byte) ([]byte, error) {
 //
 // Checked where keys are published (x/alias) as well as where they are used,
 // because a key nobody can seal to is discovered only by the party who needed
-// to read what was sealed.
+// to read what was sealed. It is a consensus check, so it must refuse every key
+// Encapsulate would later fail on: a wrong length, an ML-KEM half with an
+// out-of-range coefficient, and an X25519 half that is a low-order point.
 func ValidatePublicKey(publicKey []byte) error {
 	if len(publicKey) != PublicKeySize {
 		return fmt.Errorf("an X-Wing public key is %d bytes, got %d", PublicKeySize, len(publicKey))
@@ -125,8 +139,15 @@ func ValidatePublicKey(publicKey []byte) error {
 	if _, err := mlkem.NewEncapsulationKey768(publicKey[:mlkem.EncapsulationKeySize768]); err != nil {
 		return fmt.Errorf("the ML-KEM-768 half is not a valid encapsulation key: %w", err)
 	}
-	if bytes.Equal(publicKey[mlkem.EncapsulationKeySize768:], make([]byte, 32)) {
-		return errors.New("the X25519 half is all zero, which is not a public key")
+	pkX, err := ecdh.X25519().NewPublicKey(publicKey[mlkem.EncapsulationKeySize768:])
+	if err != nil {
+		return fmt.Errorf("the X25519 half is not a public key: %w", err)
+	}
+	// X25519 against any low-order point (zero, u=1, u=p-1, the order-8 points,
+	// and their non-canonical encodings) yields an all-zero secret, which
+	// crypto/ecdh refuses. A key like that parses but nobody can ever seal to it.
+	if _, err := probe.ECDH(pkX); err != nil {
+		return fmt.Errorf("the X25519 half is a low-order point, which nobody can seal to: %w", err)
 	}
 	return nil
 }
@@ -184,6 +205,6 @@ func combine(ssM, ssX, ctX, pkX []byte) []byte {
 	h.Write(ssX)
 	h.Write(ctX)
 	h.Write(pkX)
-	h.Write(label)
+	h.Write([]byte(label))
 	return h.Sum(nil)
 }
