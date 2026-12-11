@@ -149,6 +149,47 @@ settings are in `deploy/yamale-us/gate/recovery-tls.conf`.
 - **Email escrow spec.** It switches its sealed boxes to X-Wing before any code
   is written.
 
+**Step 3 in detail (approved 2026-12-11).**
+
+- **The account's KEM key.** The 32-byte X-Wing seed is
+  `HKDF-SHA256(ikm = account private key, salt = none, info = "yamale/kem/v1", 32)`.
+  Nothing new is stored, and a restored account has the same KEM key.
+- **A KEM key is signed by its account (decision A).** The server is not
+  trusted to say which KEM key belongs to whom. A member publishes its X-Wing
+  public key together with a secp256k1 signature, made with its account key,
+  over `SHA-256("yamale/kem/v1" || 0x00 || address || 0x00 || xwing_public_key)`.
+  - A reader seals to the key only after checking that signature against the
+    member's secp256k1 key, and only after checking that the secp256k1 key
+    hashes to the member's address, as it checks today.
+  - The server checks the signature too and refuses one that fails.
+  - Where it is published: for the card vault, the traceability API, because
+    that is where members' keys already live. "The accounts API" above meant
+    whichever service already holds the member's key.
+- **Card vault, box version 2.**
+  - A member with a verified KEM key gets a version 2 box. It is X-Wing
+    encapsulation, then HKDF-SHA256 over the shared secret with info
+    `yamale-traceability/cardvault/v2:<jewel>:<member>` || 0x00 ||
+    kem_ciphertext || xwing_public_key, then ChaCha20-Poly1305.
+  - A member without a verified KEM key keeps getting a version 1 box. As with
+    payment envelopes, the weakest box decides for that card.
+  - **Decision B.** The server still never lets one member overwrite a
+    colleague's box. The one exception: a member may replace its own version 1
+    box with a version 2 box. A member's app does this the next time it opens
+    the vault, so the old boxes are upgraded and no one can spoil another's.
+- **Sign in with Yamale, hand-off version 2.**
+  - The app's one-time key becomes an X-Wing seed, kept in session storage as
+    before. Its 1,216-byte public key travels in the query, which makes the URL
+    about 1.6 KB longer.
+  - The box is the KEM ciphertext, a nonce and ChaCha20-Poly1305 under
+    HKDF-SHA256 over the shared secret. The info binds the returning origin,
+    the state, the KEM ciphertext and the one-time public key.
+  - **Decision C.** During a transition the accounts page accepts both the old
+    (`pk`) and the new form. Tabs still running an old app bundle therefore keep
+    working. Apps send only the new form once the accounts page understands it.
+- **Deployment** of the traceability API, the traceability app and the accounts
+  page is a separate step that needs the owner's approval. None of it touches
+  the chain.
+
 ### Step 4: signatures (planning, not building)
 
 Signatures cannot be harvested, so they are not urgent. They become urgent the
