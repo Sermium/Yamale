@@ -100,6 +100,43 @@ to function.
 Because the payload is encrypted to the regulator's key at the moment of sending,
 the settlement jurisdiction has to be declared then. It cannot be decided later.
 
+## Post-quantum viewing keys (built 2026-12, ships with the x/emailpay upgrade)
+
+A payload is kept for years, so a payload sealed with X25519 alone can be
+recorded now and read once a quantum computer exists. The fix keeps the
+envelope's construction and changes only the per-recipient key agreement:
+
+- **One secret, two halves.** A holder keeps one 32-byte X-Wing seed. It
+  registers the seed's X25519 half as before (`public_key`) and the whole X-Wing
+  key (ML-KEM-768 then X25519, 1,216 bytes) as `xwing_public_key`. x/alias
+  refuses a hybrid key whose X25519 half is not the classical key.
+- **Keys and envelopes are checked strictly.** A hybrid key is refused if its
+  X25519 half is any low-order point, not only all zeros, so nothing unusable
+  can be published. An envelope is refused as malformed, before any block is
+  opened, if a block carries both or neither of an ephemeral key and a KEM
+  ciphertext, if a version 1 envelope holds a hybrid block, if a KEM ciphertext
+  is not 1,120 bytes, or if a version 2 envelope has no hybrid block. Go
+  (`ValidateShape`) and TypeScript (`validateEnvelopeShape`) apply the same
+  rules, and the store refuses such an envelope at upload.
+- **Envelope version 2.** A recipient with a hybrid key gets a block wrapped by
+  X-Wing encapsulation, so reading it means breaking both ML-KEM-768 and X25519.
+  A recipient without one gets the version 1 block. An envelope with no hybrid
+  recipient is still written as version 1, so older readers keep working.
+- **The weakest block decides.** The content key is in every block, so an
+  envelope is post-quantum only when every block is hybrid.
+  `ClassicalBlocks()` (`classicalBlockCount` in TypeScript) counts the rest. The
+  regulator and the auditors should register hybrid keys first, because they
+  are on every envelope.
+- **Old envelopes** stay version 1 and readable. `ResealPayload` (Go) or
+  `resealPayload` (TypeScript) opens one and seals it again to current keys,
+  and the store accepts the result as a replacement under the same payment.
+  This is offered, not forced.
+
+Both languages are held to the draft's X-Wing vectors
+(`testdata/vectors/xwing-draft.json`) and to one recorded mixed envelope
+(`testdata/vectors/confidentiality-hybrid.json`). The design is
+`docs/superpowers/specs/2026-12-03-post-quantum-design.md`, step 2.
+
 ## What this does not fix
 
 Stated plainly, because overselling it is how a pilot ends badly.

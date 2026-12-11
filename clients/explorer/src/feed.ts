@@ -191,7 +191,9 @@ const LOCAL_DECODERS: Record<string, LocalDecoder> = {
   '/blockchain.alias.v1.MsgRegisterViewingKey': (m, who) => ({
     kind: 'admin',
     title: 'Viewing key published',
-    summary: `${who(m.account)} published a viewing key, so payment detail addressed to them can be encrypted`,
+    summary: m.xwingPublicKey && m.xwingPublicKey.length > 0
+      ? `${who(m.account)} published a post-quantum viewing key, so payment detail addressed to them is sealed against future quantum decryption`
+      : `${who(m.account)} published a viewing key, so payment detail addressed to them can be encrypted`,
     everyday: false,
     actor: m.account,
   }),

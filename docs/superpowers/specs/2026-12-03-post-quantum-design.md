@@ -127,6 +127,16 @@ settings are in `deploy/yamale-us/gate/recovery-tls.conf`.
   needs each recipient to open and re-wrap, so it is offered as a tool, not
   forced.
 
+**Built 2026-12 (plan `docs/superpowers/plans/2026-12-04-hybrid-viewing-keys.md`).**
+
+- **The two halves come from one seed.** The X-Wing key's X25519 half must equal
+  `public_key`, so a holder keeps one 32-byte seed rather than two keys.
+- **Chain upgrade.** Not proposed yet: it waits for x/emailpay, so validators
+  upgrade once.
+- **Envelopes.** They are off chain and are written as version 2 by any build of
+  the SDK from now on, but only for recipients that have registered a hybrid
+  key, which needs the upgrade.
+
 ### Step 3: the app-level boxes
 
 - **Card vault and hand-off.** Both move to X-Wing. Each account gets an
