@@ -9380,6 +9380,10 @@
         "revoked_at_height": {
           "type": "string",
           "format": "int64"
+        },
+        "xwing_public_key": {
+          "type": "string",
+          "format": "byte"
         }
       }
     },

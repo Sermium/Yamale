@@ -1,6 +1,7 @@
 package keeper_test
 
 import (
+	"bytes"
 	"crypto/ecdh"
 	"crypto/rand"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"yamale/blockchain/x/alias/keeper"
 	module "yamale/blockchain/x/alias/module"
 	"yamale/blockchain/x/alias/types"
+	"yamale/blockchain/xwing"
 )
 
 // publicKey returns a well-formed X25519 public half.
@@ -495,4 +497,73 @@ func TestGenesisRefusesMalformedConfidentialityState(t *testing.T) {
 		gs.AuditorGrants = []types.AuditorGrant{{Address: "yml1a", ExpiresAtHeight: 1}}
 		require.NoError(t, gs.Validate())
 	})
+}
+
+// hybridKey returns the two halves a holder registers: the X25519 part as
+// public_key and the whole X-Wing key as xwing_public_key.
+func hybridKey(t *testing.T) (classical, hybrid []byte) {
+	t.Helper()
+	k, err := xwing.GenerateKey()
+	require.NoError(t, err)
+	return xwing.X25519Part(k.PublicKey()), k.PublicKey()
+}
+
+func TestRegisteringAHybridKeyStoresBothHalves(t *testing.T) {
+	env, _, ms, qs := setup(t)
+	_, addr := env.Addr(t)
+	classical, hybrid := hybridKey(t)
+
+	_, err := ms.RegisterViewingKey(env.Ctx, &types.MsgRegisterViewingKey{
+		Account: addr, PublicKey: classical, XwingPublicKey: hybrid,
+	})
+	require.NoError(t, err)
+
+	got, err := qs.ViewingKeys(env.Ctx, &types.QueryViewingKeysRequest{Address: addr})
+	require.NoError(t, err)
+	require.Len(t, got.Keys, 1)
+	require.Equal(t, classical, got.Keys[0].PublicKey)
+	require.Equal(t, hybrid, got.Keys[0].XwingPublicKey)
+	require.True(t, got.Keys[0].Hybrid())
+}
+
+// A classical registration is unchanged, and reads as not hybrid.
+func TestAClassicalKeyIsNotHybrid(t *testing.T) {
+	env, _, ms, qs := setup(t)
+	_, addr := env.Addr(t)
+	_, err := ms.RegisterViewingKey(env.Ctx, &types.MsgRegisterViewingKey{Account: addr, PublicKey: publicKey(t)})
+	require.NoError(t, err)
+	got, err := qs.ViewingKeys(env.Ctx, &types.QueryViewingKeysRequest{Address: addr})
+	require.NoError(t, err)
+	require.False(t, got.Keys[0].Hybrid())
+}
+
+// If the halves came from different seeds, a classical sender would seal to a
+// key the holder of the hybrid one cannot open.
+func TestAHybridKeyWhoseX25519HalfIsNotThePublicKeyIsRefused(t *testing.T) {
+	env, _, ms, _ := setup(t)
+	_, addr := env.Addr(t)
+	_, hybrid := hybridKey(t)
+	_, err := ms.RegisterViewingKey(env.Ctx, &types.MsgRegisterViewingKey{
+		Account: addr, PublicKey: publicKey(t), XwingPublicKey: hybrid,
+	})
+	require.ErrorIs(t, err, types.ErrInvalidViewingKey)
+}
+
+func TestAMalformedHybridKeyIsRefused(t *testing.T) {
+	env, _, ms, _ := setup(t)
+	_, addr := env.Addr(t)
+	classical, hybrid := hybridKey(t)
+
+	short := hybrid[:len(hybrid)-1]
+	_, err := ms.RegisterViewingKey(env.Ctx, &types.MsgRegisterViewingKey{
+		Account: addr, PublicKey: classical, XwingPublicKey: short,
+	})
+	require.ErrorIs(t, err, types.ErrInvalidViewingKey)
+
+	badM := bytes.Clone(hybrid)
+	badM[0], badM[1] = 0xff, 0x0f
+	_, err = ms.RegisterViewingKey(env.Ctx, &types.MsgRegisterViewingKey{
+		Account: addr, PublicKey: classical, XwingPublicKey: badM,
+	})
+	require.ErrorIs(t, err, types.ErrInvalidViewingKey)
 }

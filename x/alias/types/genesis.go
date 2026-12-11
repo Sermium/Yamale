@@ -217,6 +217,9 @@ func (gs GenesisState) validateViewing() error {
 		if err := ValidateViewingKey(v.PublicKey); err != nil {
 			return fmt.Errorf("viewing key %s/%d: %w", v.Address, v.Version, err)
 		}
+		if err := ValidateHybridViewingKey(v.PublicKey, v.XwingPublicKey); err != nil {
+			return fmt.Errorf("viewing key %s/%d: %w", v.Address, v.Version, err)
+		}
 		// The two revocation fields are only meaningful together, so a file
 		// that sets one without the other is refused rather than interpreted. A
 		// height with no flag reads as live to Live() and as revoked to a human

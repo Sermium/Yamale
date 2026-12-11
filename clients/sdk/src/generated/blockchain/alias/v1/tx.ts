@@ -131,6 +131,12 @@ export interface MsgRegisterViewingKey {
    * and nothing on this chain has any use for it.
    */
   publicKey: Uint8Array;
+  /**
+   * xwing_public_key is optional: 1,216 bytes of X-Wing whose last 32 bytes
+   * are public_key. Registering it makes payment detail sealed to this account
+   * post-quantum. See ViewingKey.xwing_public_key.
+   */
+  xwingPublicKey: Uint8Array;
 }
 
 /** MsgRegisterViewingKeyResponse returns the version that was assigned. */
@@ -900,7 +906,7 @@ export const MsgSetJurisdictionResponse = {
 };
 
 function createBaseMsgRegisterViewingKey(): MsgRegisterViewingKey {
-  return { account: "", publicKey: new Uint8Array(0) };
+  return { account: "", publicKey: new Uint8Array(0), xwingPublicKey: new Uint8Array(0) };
 }
 
 export const MsgRegisterViewingKey = {
@@ -910,6 +916,9 @@ export const MsgRegisterViewingKey = {
     }
     if (message.publicKey.length !== 0) {
       writer.uint32(18).bytes(message.publicKey);
+    }
+    if (message.xwingPublicKey.length !== 0) {
+      writer.uint32(26).bytes(message.xwingPublicKey);
     }
     return writer;
   },
@@ -935,6 +944,13 @@ export const MsgRegisterViewingKey = {
 
           message.publicKey = reader.bytes();
           continue;
+        case 3:
+          if (tag !== 26) {
+            break;
+          }
+
+          message.xwingPublicKey = reader.bytes();
+          continue;
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -948,6 +964,7 @@ export const MsgRegisterViewingKey = {
     return {
       account: isSet(object.account) ? globalThis.String(object.account) : "",
       publicKey: isSet(object.publicKey) ? bytesFromBase64(object.publicKey) : new Uint8Array(0),
+      xwingPublicKey: isSet(object.xwingPublicKey) ? bytesFromBase64(object.xwingPublicKey) : new Uint8Array(0),
     };
   },
 
@@ -959,6 +976,9 @@ export const MsgRegisterViewingKey = {
     if (message.publicKey.length !== 0) {
       obj.publicKey = base64FromBytes(message.publicKey);
     }
+    if (message.xwingPublicKey.length !== 0) {
+      obj.xwingPublicKey = base64FromBytes(message.xwingPublicKey);
+    }
     return obj;
   },
 
@@ -969,6 +989,7 @@ export const MsgRegisterViewingKey = {
     const message = createBaseMsgRegisterViewingKey();
     message.account = object.account ?? "";
     message.publicKey = object.publicKey ?? new Uint8Array(0);
+    message.xwingPublicKey = object.xwingPublicKey ?? new Uint8Array(0);
     return message;
   },
 };

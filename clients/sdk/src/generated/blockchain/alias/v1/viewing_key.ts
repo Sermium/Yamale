@@ -77,6 +77,19 @@ export interface ViewingKey {
    * which stored payloads are exposed, and a bare boolean cannot answer it.
    */
   revokedAtHeight: string;
+  /**
+   * xwing_public_key is the post-quantum hybrid form of this key: 1,216 bytes
+   * of X-Wing, the ML-KEM-768 encapsulation key followed by X25519. Empty for a
+   * key registered before hybrid keys existed, or by a holder who has none.
+   *
+   * Its last 32 bytes must equal public_key. Both come from the holder's one
+   * 32-byte X-Wing seed, so a sender that predates hybrid keys still seals to
+   * a key the holder can open, and the holder keeps a single secret.
+   * Envelopes sealed to this field (version 2) cannot be read by somebody who
+   * breaks X25519 alone. See
+   * docs/superpowers/specs/2026-12-03-post-quantum-design.md.
+   */
+  xwingPublicKey: Uint8Array;
 }
 
 /**
@@ -145,6 +158,7 @@ function createBaseViewingKey(): ViewingKey {
     registeredAtHeight: "0",
     revoked: false,
     revokedAtHeight: "0",
+    xwingPublicKey: new Uint8Array(0),
   };
 }
 
@@ -167,6 +181,9 @@ export const ViewingKey = {
     }
     if (message.revokedAtHeight !== "0") {
       writer.uint32(48).int64(message.revokedAtHeight);
+    }
+    if (message.xwingPublicKey.length !== 0) {
+      writer.uint32(58).bytes(message.xwingPublicKey);
     }
     return writer;
   },
@@ -220,6 +237,13 @@ export const ViewingKey = {
 
           message.revokedAtHeight = longToString(reader.int64() as Long);
           continue;
+        case 7:
+          if (tag !== 58) {
+            break;
+          }
+
+          message.xwingPublicKey = reader.bytes();
+          continue;
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -237,6 +261,7 @@ export const ViewingKey = {
       registeredAtHeight: isSet(object.registeredAtHeight) ? globalThis.String(object.registeredAtHeight) : "0",
       revoked: isSet(object.revoked) ? globalThis.Boolean(object.revoked) : false,
       revokedAtHeight: isSet(object.revokedAtHeight) ? globalThis.String(object.revokedAtHeight) : "0",
+      xwingPublicKey: isSet(object.xwingPublicKey) ? bytesFromBase64(object.xwingPublicKey) : new Uint8Array(0),
     };
   },
 
@@ -260,6 +285,9 @@ export const ViewingKey = {
     if (message.revokedAtHeight !== "0") {
       obj.revokedAtHeight = message.revokedAtHeight;
     }
+    if (message.xwingPublicKey.length !== 0) {
+      obj.xwingPublicKey = base64FromBytes(message.xwingPublicKey);
+    }
     return obj;
   },
 
@@ -274,6 +302,7 @@ export const ViewingKey = {
     message.registeredAtHeight = object.registeredAtHeight ?? "0";
     message.revoked = object.revoked ?? false;
     message.revokedAtHeight = object.revokedAtHeight ?? "0";
+    message.xwingPublicKey = object.xwingPublicKey ?? new Uint8Array(0);
     return message;
   },
 };

@@ -115,6 +115,7 @@ Sending it again rotates: the previous version stays queryable so historical env
 | --- | --- | --- |
 | `account` | string |  |
 | `public_key` | bytes | public_key is 32 bytes of X25519. The private half never leaves the holder, and nothing on this chain has any use for it. |
+| `xwing_public_key` | bytes | xwing_public_key is optional: 1,216 bytes of X-Wing whose last 32 bytes are public_key. Registering it makes payment detail sealed to this account post-quantum. See ViewingKey.xwing_public_key. |
 
 ### MsgRevokeRole
 
@@ -579,6 +580,7 @@ Only the public half is ever recorded. That is not a convention that could be re
 | `registered_at_height` | int64 | registered_at_height is when this version was published. Senders must not encrypt to a key that was not yet published at the height they are sending, and a reader auditing an old envelope needs to know which keys were available when it was written. |
 | `revoked` | bool | revoked marks a key whose private half is believed compromised. Revocation is not rotation, and conflating them loses the record. A revoked key must not be wrapped to again — but the envelopes already wrapped to it stay wrapped to it, because ciphertext that exists cannot be recalled. The flag is therefore a warning to senders and an exposure marker for readers, never a claim that old payloads became unreadable. A boolean beside the height rather than "height != 0", which is what this field was first. Proto3 cannot tell a height of zero from an unset field, so a key revoked at height zero — a genesis-seeded revocation, or any revocation on a chain that has not produced a block — read back as live. That failure is silent and points the wrong way: senders go on sealing payment detail to a key its holder has already declared compromised. |
 | `revoked_at_height` | int64 | revoked_at_height is when it happened, and is meaningful only when revoked is set. Kept because "when did this key stop being trustworthy" decides which stored payloads are exposed, and a bare boolean cannot answer it. |
+| `xwing_public_key` | bytes | xwing_public_key is the post-quantum hybrid form of this key: 1,216 bytes of X-Wing, the ML-KEM-768 encapsulation key followed by X25519. Empty for a key registered before hybrid keys existed, or by a holder who has none. Its last 32 bytes must equal public_key. Both come from the holder's one 32-byte X-Wing seed, so a sender that predates hybrid keys still seals to a key the holder can open, and the holder keeps a single secret. Envelopes sealed to this field (version 2) cannot be read by somebody who breaks X25519 alone. See docs/superpowers/specs/2026-12-03-post-quantum-design.md. |
 
 ## Value types
 

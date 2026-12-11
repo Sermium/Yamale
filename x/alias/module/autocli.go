@@ -124,8 +124,8 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				{
 					RpcMethod:      "RegisterViewingKey",
 					Use:            "register-viewing-key [public-key]",
-					Short:          "Publish the X25519 public key your payment payloads are sealed to",
-					Long:           "Only the public half. Sending it again rotates: the old version stays queryable so payloads already sealed to it remain readable, and new payloads are sealed to the new one.",
+					Short:          "Publish the public key your payment payloads are sealed to (X25519, optionally with its X-Wing hybrid form)",
+					Long:           "Only the public half. Pass --xwing-public-key with the 1,216-byte X-Wing key whose last 32 bytes are public-key, to have payment detail sealed post-quantum. Sending it again rotates: the old version stays queryable so payloads already sealed to it remain readable, and new payloads are sealed to the new one.",
 					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "public_key"}},
 				},
 				{

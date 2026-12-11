@@ -65,6 +65,18 @@ message ViewingKey {
   // is set. Kept because "when did this key stop being trustworthy" decides
   // which stored payloads are exposed, and a bare boolean cannot answer it.
   int64 revoked_at_height = 6;
+
+  // xwing_public_key is the post-quantum hybrid form of this key: 1,216 bytes
+  // of X-Wing, the ML-KEM-768 encapsulation key followed by X25519. Empty for a
+  // key registered before hybrid keys existed, or by a holder who has none.
+  //
+  // Its last 32 bytes must equal public_key. Both come from the holder's one
+  // 32-byte X-Wing seed, so a sender that predates hybrid keys still seals to
+  // a key the holder can open, and the holder keeps a single secret.
+  // Envelopes sealed to this field (version 2) cannot be read by somebody who
+  // breaks X25519 alone. See
+  // docs/superpowers/specs/2026-12-03-post-quantum-design.md.
+  bytes xwing_public_key = 7;
 }
 
 // RegulatorAppointment names the authority that holds the third viewing key

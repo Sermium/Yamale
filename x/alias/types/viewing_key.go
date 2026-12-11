@@ -1,6 +1,11 @@
 package types
 
-import "fmt"
+import (
+	"bytes"
+	"fmt"
+
+	"yamale/blockchain/xwing"
+)
 
 const (
 	// ViewingKeyLength is the size of an X25519 public key.
@@ -64,3 +69,30 @@ func (k ViewingKey) Live() bool { return !k.Revoked }
 // block past the height a governance vote named, which is the kind of
 // off-by-one that only ever shows up in an argument about what was read.
 func (g AuditorGrant) Live(height int64) bool { return height < g.ExpiresAtHeight }
+
+// HybridViewingKeyLength is the size of an X-Wing public key.
+const HybridViewingKeyLength = xwing.PublicKeySize
+
+// ValidateHybridViewingKey checks the optional post-quantum half against the
+// classical key registered with it.
+//
+// Its X25519 part must BE the classical key. Both come from one X-Wing seed,
+// so a sender that predates hybrid keys seals to the same secret the holder
+// keeps. Two halves from different seeds would split the holder's payment
+// detail across two secrets, and the half they lost would be found only when
+// somebody failed to read a payment.
+func ValidateHybridViewingKey(classical, hybrid []byte) error {
+	if len(hybrid) == 0 {
+		return nil
+	}
+	if err := xwing.ValidatePublicKey(hybrid); err != nil {
+		return fmt.Errorf("hybrid viewing key: %w", err)
+	}
+	if !bytes.Equal(xwing.X25519Part(hybrid), classical) {
+		return fmt.Errorf("the X25519 half of the hybrid viewing key must be the classical viewing key it is registered with")
+	}
+	return nil
+}
+
+// Hybrid reports whether envelopes sealed to this key can be post-quantum.
+func (k ViewingKey) Hybrid() bool { return len(k.XwingPublicKey) > 0 }

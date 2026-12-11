@@ -35,6 +35,9 @@ func (k msgServer) RegisterViewingKey(ctx context.Context, msg *types.MsgRegiste
 	if err := types.ValidateViewingKey(msg.PublicKey); err != nil {
 		return nil, errorsmod.Wrap(types.ErrInvalidViewingKey, err.Error())
 	}
+	if err := types.ValidateHybridViewingKey(msg.PublicKey, msg.XwingPublicKey); err != nil {
+		return nil, errorsmod.Wrap(types.ErrInvalidViewingKey, err.Error())
+	}
 
 	latest, found, err := k.LatestViewingKey(ctx, msg.Account)
 	if err != nil {
@@ -55,6 +58,7 @@ func (k msgServer) RegisterViewingKey(ctx context.Context, msg *types.MsgRegiste
 		Address:            msg.Account,
 		Version:            version,
 		PublicKey:          msg.PublicKey,
+		XwingPublicKey:     msg.XwingPublicKey,
 		RegisteredAtHeight: height,
 	}
 	if err := k.ViewingKeys.Set(ctx, collections.Join(msg.Account, version), key); err != nil {
@@ -65,6 +69,7 @@ func (k msgServer) RegisterViewingKey(ctx context.Context, msg *types.MsgRegiste
 		"viewing_key_registered",
 		sdk.NewAttribute("address", msg.Account),
 		sdk.NewAttribute("version", strconv.FormatUint(version, 10)),
+		sdk.NewAttribute("hybrid", strconv.FormatBool(len(msg.XwingPublicKey) > 0)),
 	))
 	return &types.MsgRegisterViewingKeyResponse{Version: version}, nil
 }
