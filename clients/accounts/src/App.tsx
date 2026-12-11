@@ -17,7 +17,7 @@ import { adoptKey, forgetAccount, readAccount, unlockAccount, updateAccount, typ
 import {
   biometricsAvailable, biometricsFor, disableBiometrics, enableBiometrics, unlockWithBiometrics, type BiometricMode,
 } from '../../shared/account/biometric.ts';
-import { APPS, appOrigin, returnFrom, sealForApp } from '../../shared/account/handoff.ts';
+import { APPS, readHandoffRequest, returnFrom, sealForApp, type HandoffRequest } from '../../shared/account/handoff.ts';
 import { deviceLabel, signIn, startSignIn, type SignInFailure, type Started } from '../../shared/account/signin.ts';
 import type { Services } from '../../wallet/src/account/enrol.ts';
 import { TwoStep } from './TwoStep.tsx';
@@ -28,20 +28,6 @@ import { PasswordField } from '../../shared/account/PasswordField.tsx';
 const SERVICES: Services = { custodianUrl: '/api/custodian', recoveryUrl: '/api/recovery' };
 const BASE = import.meta.env.BASE_URL;
 const lang = () => document.documentElement.lang || 'en';
-
-interface Request { pk: string; state: string; returnUrl: string; origin: string }
-
-/** What the asking app sent, if it is a Yamale app; 'invalid' when it is not. */
-function readRequest(): Request | 'invalid' | null {
-  const q = new URLSearchParams(location.search);
-  const pk = q.get('pk');
-  const state = q.get('state');
-  const returnUrl = q.get('return');
-  if (!pk && !state && !returnUrl) return null;
-  const origin = returnUrl ? appOrigin(returnUrl) : null;
-  if (!pk || !state || !returnUrl || !origin || !/^[0-9a-f]{32}$/.test(state)) return 'invalid';
-  return { pk, state, returnUrl, origin };
-}
 
 function failure(reason: SignInFailure): string {
   return t(`accounts.fail.${reason}`);
@@ -116,7 +102,7 @@ function SignIn({ onDone }: { onDone: (a: StoredAccount, key: Uint8Array) => voi
 }
 
 function Handoff({ account, request, openKey, onNotMe }: {
-  account: StoredAccount; request: Request; openKey: Uint8Array | null; onNotMe: () => void;
+  account: StoredAccount; request: HandoffRequest; openKey: Uint8Array | null; onNotMe: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const app = APPS[request.origin];
@@ -128,7 +114,7 @@ function Handoff({ account, request, openKey, onNotMe }: {
     let key = openKey;
     if (!key && biometricsFor(account.address)) key = await unlockWithBiometrics(account.address);
     const back = request.returnUrl.split('#')[0];
-    const fragment = sealForApp(account, request.pk, request.origin, request.state, undefined, key);
+    const fragment = sealForApp(account, request.appKey,request.origin, request.state, undefined, key);
     key?.fill(0);
     location.replace(`${back}#${fragment}`);
   }
@@ -190,7 +176,8 @@ function AccountsBiometrics({ account }: { account: StoredAccount }) {
 
 export function App() {
   useLocale();
-  const [request] = useState(readRequest);
+  // Both the new (kem) and the old (pk) request are answered: decision C.
+  const [request] = useState(() => readHandoffRequest(location.search));
   // Opened from an app's settings: the way back to it, on every screen of this page.
   const [from] = useState(() => returnFrom(location.search));
   // The notice's "stop it" link, and "forgot your password" from any app (#forgot).

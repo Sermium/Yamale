@@ -25,17 +25,32 @@
  *      the one-time key. A copied URL or the browser history yields a box only
  *      that tab could open, holding a sealed account.
  *
- * Box: ephemeral secp256k1 key (33 bytes), nonce (12), ChaCha20-Poly1305 of
- * the JSON account, keyed by HKDF-SHA256 over the ECDH secret and bound to the
- * returning origin and the state.
+ * Box, version 2 (what every app now asks for): the app's one-time key is an
+ * X-Wing seed (ML-KEM-768 + X25519) and its 1,216-byte public key travels in
+ * the query as `kem`. The box is 0x02, the KEM ciphertext (1,120), a nonce (12)
+ * and ChaCha20-Poly1305 of the JSON account with the version byte as
+ * associated data, keyed by HKDF-SHA256 over the shared secret with info
+ * "yamale-accounts/handoff/v2:<origin>:<state>" || 0x00 || kem_ciphertext ||
+ * the one-time public key.
+ *
+ * Box, version 1 (still sealed and opened, for tabs running an older bundle,
+ * decision C): an ephemeral secp256k1 key (33 bytes), nonce (12),
+ * ChaCha20-Poly1305 of the JSON account, keyed by HKDF-SHA256 over the ECDH
+ * secret and bound to the returning origin and the state; the app's key
+ * travels as `pk`.
  */
 
+import { x25519 } from '@noble/curves/ed25519.js';
 import { secp256k1 } from '@noble/curves/secp256k1';
 import { chacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { hkdf } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 
 import { addressOfPublicKey, compressedPublicKey, fromBase64Url, toBase64Url, toHex, fromHex } from '../../sdk/src/jewel.ts';
+import {
+  XWING_CIPHERTEXT_BYTES, XWING_PUBLIC_KEY_BYTES, XWING_SEED_BYTES,
+  xwingDecapsulate, xwingEncapsulate, xwingPublicKey, xwingX25519Part,
+} from '../../sdk/src/xwing.ts';
 import { readAccount, writeImportedAccount, type KeyStore, type StoredAccount } from './device.ts';
 
 export const ACCOUNTS_ORIGIN = 'https://accounts.yamaletech.com';
@@ -49,8 +64,31 @@ export const APPS: Record<string, string> = {
 };
 
 const SESSION_PREFIX = 'yamale.handoff.';
+/** Version 2's one-time seed has its own prefix, so a tab that began on an older bundle still opens its version 1 box. */
+const SESSION_PREFIX_V2 = 'yamale.handoff2.';
 const utf8 = new TextEncoder();
 const info = (origin: string, state: string) => utf8.encode(`yamale-accounts/handoff/v1:${origin}:${state}`);
+
+const BOX_V2 = 0x02;
+const NONCE = 12;
+const TAG = 16;
+const infoV2 = (origin: string, state: string, kemCiphertext: Uint8Array, appKey: Uint8Array) =>
+  concat(utf8.encode(`yamale-accounts/handoff/v2:${origin}:${state}`), new Uint8Array([0]), kemCiphertext, appKey);
+
+function concat(...parts: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+/** The app's one-time public key, in the form its request carried. */
+export type AppKey = { v: 1; pk: Uint8Array } | { v: 2; kem: Uint8Array };
+
+export interface HandoffRequest { appKey: AppKey; state: string; returnUrl: string; origin: string }
 
 /** The origin of a return address, if it is a Yamale app; null otherwise. */
 export function appOrigin(returnUrl: string, apps: Record<string, string> = APPS): string | null {
@@ -81,6 +119,81 @@ export function returnFrom(search: string, apps: Record<string, string> = APPS):
   return { url: origin + u.pathname, app: apps[origin] };
 }
 
+function decoded(s: string): Uint8Array | null {
+  try {
+    return fromBase64Url(s);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether anything can be sealed to this X-Wing key. Go's
+ * xwing.ValidatePublicKey refuses a low-order X25519 half by a trial agreement;
+ * noble's x25519 throws on a low-order point, so the same trial refuses the same
+ * keys here. The trial encapsulation refuses an ML-KEM half that cannot be used.
+ */
+function usableXWingKey(key: Uint8Array): boolean {
+  if (key.length !== XWING_PUBLIC_KEY_BYTES) return false;
+  try {
+    x25519.getSharedSecret(x25519.utils.randomSecretKey(), xwingX25519Part(key));
+    xwingEncapsulate(key);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * On the accounts page: what the asking app sent, if it is a Yamale app and its
+ * key is usable; 'invalid' otherwise; null when nothing was asked. Both forms
+ * are read (decision C): `kem`, the X-Wing key every current app sends, and
+ * `pk`, the secp256k1 key of a tab still running an older bundle. A request
+ * carrying both is refused, so no one can choose the weaker form for an app.
+ */
+export function readHandoffRequest(search: string, apps: Record<string, string> = APPS): HandoffRequest | 'invalid' | null {
+  const q = new URLSearchParams(search);
+  const kem = q.get('kem');
+  const pk = q.get('pk');
+  const state = q.get('state');
+  const returnUrl = q.get('return');
+  if (kem === null && pk === null && state === null && returnUrl === null) return null;
+  const origin = returnUrl ? appOrigin(returnUrl, apps) : null;
+  if (!state || !returnUrl || !origin || !/^[0-9a-f]{32}$/.test(state)) return 'invalid';
+  if ((kem === null) === (pk === null)) return 'invalid';
+  let appKey: AppKey | null = null;
+  if (kem !== null) {
+    const k = decoded(kem);
+    if (k && usableXWingKey(k)) appKey = { v: 2, kem: k };
+  } else {
+    const k = decoded(pk!);
+    if (k && k.length === 33) appKey = { v: 1, pk: k };
+  }
+  return appKey ? { appKey, state, returnUrl, origin } : 'invalid';
+}
+
+function sealV2(plain: Uint8Array, appKey: Uint8Array, origin: string, state: string,
+  random: (n: number) => Uint8Array): Uint8Array {
+  const { sharedSecret, cipherText } = xwingEncapsulate(appKey);
+  const key = hkdf(sha256, sharedSecret, undefined, infoV2(origin, state, cipherText, appKey), 32);
+  const header = new Uint8Array([BOX_V2]);
+  const nonce = random(NONCE);
+  return concat(header, cipherText, nonce, chacha20poly1305(key, nonce, header).encrypt(plain));
+}
+
+function openV2(box: Uint8Array, seed: Uint8Array, origin: string, state: string): Uint8Array | null {
+  const at = 1 + XWING_CIPHERTEXT_BYTES;
+  if (box.length < at + NONCE + TAG || box[0] !== BOX_V2 || seed.length !== XWING_SEED_BYTES) return null;
+  try {
+    const kemCiphertext = box.slice(1, at);
+    const shared = xwingDecapsulate(kemCiphertext, seed);
+    const key = hkdf(sha256, shared, undefined, infoV2(origin, state, kemCiphertext, xwingPublicKey(seed)), 32);
+    return chacha20poly1305(key, box.slice(at, at + NONCE), box.slice(0, 1)).decrypt(box.slice(at + NONCE));
+  } catch {
+    return null;
+  }
+}
+
 function seal(plain: Uint8Array, recipient: Uint8Array, origin: string, state: string,
   random: (n: number) => Uint8Array): Uint8Array {
   const eph = random(32);
@@ -108,25 +221,31 @@ function open(box: Uint8Array, privateKey: Uint8Array, origin: string, state: st
 
 const defaultRandom = (n: number) => crypto.getRandomValues(new Uint8Array(n));
 
-/** On the accounts page: the account sealed for the app that asked, as a fragment. */
-export function sealForApp(account: StoredAccount, appPublicKey: string, origin: string, state: string,
+/**
+ * On the accounts page: the account sealed for the app that asked, as a
+ * fragment, in the box version the app's request asked for. The payload's own
+ * `v` stays 1: what it holds did not change, the box around it did.
+ */
+export function sealForApp(account: StoredAccount, appKey: AppKey, origin: string, state: string,
   random: (n: number) => Uint8Array = defaultRandom, openKey: Uint8Array | null = null): string {
   const payload = { v: 1, account, ...(openKey ? { key: toHex(openKey) } : {}) };
-  const box = seal(utf8.encode(JSON.stringify(payload)), fromBase64Url(appPublicKey), origin, state, random);
+  const plain = utf8.encode(JSON.stringify(payload));
+  const box = appKey.v === 2 ? sealV2(plain, appKey.kem, origin, state, random) : seal(plain, appKey.pk, origin, state, random);
   return `yamale-handoff=${toBase64Url(box)}&state=${encodeURIComponent(state)}`;
 }
 
 /** In an app: where to send the person to sign in with Yamale, remembering the one-time key. */
 export function handoffUrl(returnUrl: string, session: KeyStore = globalThis.sessionStorage,
   random: (n: number) => Uint8Array = defaultRandom): string {
-  const priv = random(32);
+  const seed = random(XWING_SEED_BYTES);
   const state = toHex(random(16));
-  session.setItem(SESSION_PREFIX + state, toHex(priv));
+  session.setItem(SESSION_PREFIX_V2 + state, toHex(seed));
   const q = new URLSearchParams({
-    pk: toBase64Url(secp256k1.getPublicKey(priv, true)),
+    kem: toBase64Url(xwingPublicKey(seed)),
     state,
     return: returnUrl,
   });
+  seed.fill(0);
   return `${ACCOUNTS_ORIGIN}${ACCOUNTS_PATH}?${q}`;
 }
 
@@ -142,10 +261,16 @@ export function receiveHandoff(hash: string, origin: string, session: KeyStore =
   const boxed = params.get('yamale-handoff');
   const state = params.get('state');
   if (!boxed || !state) return { outcome: 'none' };
+  // A seed under the version 2 prefix opens a version 2 box; a key under the
+  // old prefix is a hand-off an older bundle of this app started, and its
+  // version 1 box still opens.
+  const seedHex = session.getItem(SESSION_PREFIX_V2 + state);
   const privHex = session.getItem(SESSION_PREFIX + state);
+  session.removeItem(SESSION_PREFIX_V2 + state);
   session.removeItem(SESSION_PREFIX + state);
-  if (!privHex) return { outcome: 'failed' };
-  const plain = open(fromBase64Url(boxed), fromHex(privHex), origin, state);
+  if (!seedHex && !privHex) return { outcome: 'failed' };
+  const box = fromBase64Url(boxed);
+  const plain = seedHex ? openV2(box, fromHex(seedHex), origin, state) : open(box, fromHex(privHex!), origin, state);
   if (!plain) return { outcome: 'failed' };
   let account: StoredAccount;
   let key: Uint8Array | undefined;
