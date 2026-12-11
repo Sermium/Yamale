@@ -143,9 +143,10 @@ settings are in `deploy/yamale-us/gate/recovery-tls.conf`.
 
 - **Hand-off, and card vault (deferred to step 4).** The hand-off moves to
   X-Wing in this step. The card vault part is deferred to step 4 (see below).
-  The original design, for both: each account gets an
+  The original design, for the card vault only: each account gets an
   X25519 + ML-KEM-768 key pair derived from its account key (HKDF, label
-  `yamale/kem/v1`), so nothing new has to be stored or backed up. Members
+  `yamale/kem/v1`), so nothing new has to be stored or backed up. (The hand-off
+  does not use it: its key is a random one-time seed.) Members
   publish the public half through the accounts API. Box format version 2; old
   boxes are re-sealed the next time a member opens the vault.
 - **Email escrow spec.** It switches its sealed boxes to X-Wing before any code
@@ -195,9 +196,12 @@ step 4" are kept as the record of what was approved, and are not built.
     the state, the KEM ciphertext and the one-time public key.
   - **Decision C.** During a transition the accounts page accepts both the old
     (`pk`) and the new form. Tabs still running an old app bundle therefore keep
-    working. Apps send only the new form once the accounts page understands it.
-- **Deployment** of the traceability API, the traceability app and the accounts
-  page is a separate step that needs the owner's approval. None of it touches
+    working. Apps send only the new form once the accounts page understands it. The `pk`
+    form is removed in the first accounts-page release after the new app bundles
+    have been live for a week.
+- **Deployment** of the accounts page, plus the rebuilt Pay and Jewels bundles,
+  is a separate step that needs the owner's approval. This step changes nothing
+  in the traceability API or the traceability app. None of it touches
   the chain.
 
 **Built 2026-12-11 (plan `docs/superpowers/plans/2026-12-11-pq-step3-app-boxes.md`). Not deployed.**
@@ -212,8 +216,10 @@ step 4" are kept as the record of what was approved, and are not built.
     keeps its name, `yamale-handoff`.
   - The accounts page answers both forms and refuses a request carrying both.
   - An app still opens a version 1 box for a hand-off its older bundle started.
-  - Deploy the accounts page first, then the apps (pay, Jewels). Otherwise
-    their "Sign in with Yamale" fails.
+  - Deploy the accounts page first, then the apps (pay, Jewels). A new app
+    meeting an old accounts page fails closed, with a misleading "not a Yamale
+    app" message, so the order matters. Also check that `/accounts/index.html`
+    is served no-cache, or visitors keep the old page.
 - **Email escrow spec.** Its boxes are X-Wing: 2,173 bytes, version byte 0x01,
   the chain id and the commitment in the HKDF info, and a seal key that is a
   random X-Wing seed.

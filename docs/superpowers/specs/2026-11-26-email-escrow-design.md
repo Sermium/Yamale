@@ -127,10 +127,26 @@ construction is that of hand-off version 2 in clients/shared/account/handoff.ts:
                              commitment || kem_ciphertext || seal_pubkey)
     aad = the version byte, 0x01
 
-so every box is exactly 2,173 bytes. It holds `{email, salt, note}`, padded to 1,024
-bytes so the length leaks neither the address nor the message. `note` is the
-sender's message: at most 280 characters and 800 bytes of UTF-8, possibly empty.
-Like the address, it never appears on chain in the clear.
+so every box is exactly 2,173 bytes (1 + 1,120 + 12 + 1,024 + 16). The plaintext
+is binary and exactly 1,024 bytes, so the length leaks neither the address nor
+the message:
+
+    plaintext = u16be len(email) || email || salt (32) || u16be len(note) || note
+                || zero bytes, up to exactly 1,024
+
+`email` is UTF-8, lower-cased, at most 188 bytes. `salt` is the 32-byte commitment
+salt. `note` is the sender's message: UTF-8, at most 280 characters and 800 bytes,
+possibly empty. The caps add up: 2 + 188 + 32 + 2 + 800 = 1,024, so the longest
+allowed content fills the plaintext with no padding. A service that opens a box
+refuses it unless the plaintext parses exactly this way (both lengths within
+their caps and inside the 1,024 bytes) and every padding byte is zero. Like the
+address, the note never appears on chain in the clear.
+
+**Size on chain.** Each escrow stores one box per attestor, 2 × 2,173 = 4,346
+bytes (about 4.3 KB) of sealed boxes, roughly double what the earlier boxes took.
+With `max_open_per_sender` at 20, one sender can hold about 87 KB of boxes in
+state. The state size, the transaction size limit and the gas for
+MsgSendToEmail have to account for this.
 
 **The sender's identity is not in the box.** The custodian takes the sender's
 name and email from its own records for the sending address, so a sender cannot
@@ -177,7 +193,8 @@ yet. Emits `email_send_cancelled`.
 Validates:
 - at least one attestor;
 - the sign keys are 33 bytes and parse; the seal keys pass
-  `xwing.ValidatePublicKey` (1,216 bytes, no low-order X25519 half);
+  `xwing.ValidatePublicKey` (1,216 bytes, no low-order X25519 half, and the ML-KEM public key passes the
+  modulus check: every coefficient is below q);
 - the sign keys are distinct, and so are the seal keys;
 - every minimum is positive;
 - every limit is at least 1.
@@ -262,7 +279,9 @@ registers anyway.
 
 **Rotating a key.** The new public keys go into Params by proposal. The service
 keeps the old seal key until every escrow sealed to it has closed: at most
-`expiry_seconds` after the proposal.
+`expiry_seconds` after the proposal. The HKDF info binds `seal_pubkey`, so while
+the service holds an old and a new seal key it cannot tell which one a box was
+sealed to; it tries each key in turn until one opens it.
 
 ## Relay (accounts API, tools/traceabilityapi)
 
@@ -276,7 +295,7 @@ per recipient.
 
 - **pay, sending.** Look the email up, as now.
   - If it has an account: an ordinary send.
-  - If not: draw a salt, compute the commitment, seal `{email, salt, note}` to
+  - If not: draw a salt, compute the commitment, seal the plaintext above to
     each attestor's `seal_pubkey` from Params, and broadcast MsgSendToEmail.
   - The waiting list and "Take it back" (MsgCancelEmailSend) read from
     `EscrowsBySender`. The email and the message shown next to each item are
@@ -318,7 +337,10 @@ per recipient.
 - **Signature vectors.** A Go test and a TypeScript test both compute the release
   digest and an X-Wing box from fixed inputs (the encapsulation randomness
   included, as testdata/vectors/xwing-draft.json does) and must agree byte for byte, so the
-  services and the client cannot drift from the chain.
+  services and the client cannot drift from the chain. A fixed vector needs fixed
+  encapsulation randomness on the TypeScript side too. noble's
+  `encapsulate(publicKey, rand)` accepts it, but `clients/sdk/src/xwing.ts` does not
+  pass it through yet, so the escrow implementation must add that.
 - **Simulation.** Send and cancel as weighted operations. Release needs attestor
   keys, so the simulation genesis seeds known attestor keys and the release
   operation signs with them (sim-genesis-seeds-approvals). Check the "ok" counts
