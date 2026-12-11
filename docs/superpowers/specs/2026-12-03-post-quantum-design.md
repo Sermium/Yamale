@@ -141,7 +141,9 @@ settings are in `deploy/yamale-us/gate/recovery-tls.conf`.
 
 ### Step 3: the app-level boxes
 
-- **Card vault and hand-off.** Both move to X-Wing. Each account gets an
+- **Hand-off, and card vault (deferred to step 4).** The hand-off moves to
+  X-Wing in this step. The card vault part is deferred to step 4 (see below).
+  The original design, for both: each account gets an
   X25519 + ML-KEM-768 key pair derived from its account key (HKDF, label
   `yamale/kem/v1`), so nothing new has to be stored or backed up. Members
   publish the public half through the accounts API. Box format version 2; old
@@ -200,7 +202,9 @@ step 4" are kept as the record of what was approved, and are not built.
 
 **Built 2026-12-11 (plan `docs/superpowers/plans/2026-12-11-pq-step3-app-boxes.md`). Not deployed.**
 
-- **Hand-off version 2** is in `clients/shared/account/handoff.ts`.
+- **Hand-off version 2** is in `clients/shared/account/handoff.ts` (commit
+    `8a3b2cb`). The accounts page that reads both forms is
+    `clients/accounts/src/App.tsx`.
   - The app sends `kem` (base64url, 1,622 characters) and no `pk`. It keeps its
     seed in session storage under `yamale.handoff2.<state>`.
   - The box is `0x02 || kem_ciphertext (1,120) || nonce (12) ||
@@ -253,7 +257,8 @@ which we fully control.
 ## Decisions for the owner
 
 1. The order: step 1 (tailnet hop), then 2 (payment details), then 3 (app
-   boxes and escrow spec), with step 4 as a design for 2027.
+   boxes and escrow spec; the card vault moved to step 4), with step 4 as a design
+   for 2027.
 2. Hybrid X25519 + ML-KEM-768 everywhere (not ML-KEM alone, and not
    ML-KEM-1024 for now).
 3. Whether step 2's chain upgrade waits for the email escrow upgrade, so
