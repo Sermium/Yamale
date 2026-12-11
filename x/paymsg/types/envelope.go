@@ -11,6 +11,8 @@ import (
 	"fmt"
 
 	"golang.org/x/crypto/chacha20poly1305"
+
+	"yamale/blockchain/xwing"
 )
 
 // The envelope format, and the four constants that define it.
@@ -29,6 +31,13 @@ const (
 	// the day the format has to change, that every stored envelope is a bare
 	// blob whose framing can only be guessed at from its length.
 	EnvelopeVersion = 1
+
+	// EnvelopeVersionHybrid is written when at least one recipient has an
+	// X-Wing key: those recipients' blocks are hybrid, and recipients with
+	// only a classical key get the version 1 block unchanged. An envelope
+	// sealed to classical keys only is still written as version 1, so readers
+	// that predate this keep working for it.
+	EnvelopeVersionHybrid = 2
 
 	// ContentKeyLength is the ChaCha20-Poly1305 key size.
 	ContentKeyLength = chacha20poly1305.KeySize
@@ -68,6 +77,16 @@ const (
 // key and silently cross the two.
 const envelopeDomain = "yamale/paymsg/payload-envelope/v1"
 
+// hybridEnvelopeDomain labels the wrapping-key derivation of hybrid blocks.
+// The payload's associated data (PaymentAAD) keeps the version 1 domain: it
+// names the payment, not the key agreement.
+const hybridEnvelopeDomain = "yamale/paymsg/payload-envelope/v2"
+
+// SupportedEnvelopeVersion reports whether this build reads an envelope version.
+func SupportedEnvelopeVersion(v uint32) bool {
+	return v == EnvelopeVersion || v == EnvelopeVersionHybrid
+}
+
 var (
 	// ErrEnvelopeUnreadable is returned when no recipient block opens.
 	//
@@ -86,6 +105,10 @@ var (
 type Recipient struct {
 	// PublicKey is 32 bytes of X25519, as published in x/alias.
 	PublicKey []byte
+	// XWingPublicKey is the 1,216-byte hybrid key from x/alias, when the
+	// recipient published one. It is then used instead of PublicKey, which
+	// must be empty or equal to its X25519 half.
+	XWingPublicKey []byte
 }
 
 // KeyID returns the first KeyIDLength bytes of SHA-256 over a public key.
@@ -152,9 +175,22 @@ func SealPayload(payload PaymentMetadata, recipients []Recipient, aad []byte) (P
 	}
 	ciphertext := aead.Seal(nil, nonce, padded, aad)
 
+	version := uint32(EnvelopeVersion)
 	blocks := make([]*RecipientBlock, 0, len(recipients))
 	for _, r := range recipients {
-		block, err := wrap(contentKey, r.PublicKey)
+		var block *RecipientBlock
+		if len(r.XWingPublicKey) > 0 {
+			if err := xwing.ValidatePublicKey(r.XWingPublicKey); err != nil {
+				return PayloadEnvelope{}, fmt.Errorf("recipient hybrid viewing key: %w", err)
+			}
+			if len(r.PublicKey) > 0 && !bytes.Equal(xwing.X25519Part(r.XWingPublicKey), r.PublicKey) {
+				return PayloadEnvelope{}, errors.New("a recipient's hybrid key does not belong to its classical key")
+			}
+			block, err = wrapHybrid(contentKey, r.XWingPublicKey)
+			version = EnvelopeVersionHybrid
+		} else {
+			block, err = wrap(contentKey, r.PublicKey)
+		}
 		if err != nil {
 			return PayloadEnvelope{}, err
 		}
@@ -162,7 +198,7 @@ func SealPayload(payload PaymentMetadata, recipients []Recipient, aad []byte) (P
 	}
 
 	return PayloadEnvelope{
-		Version:    EnvelopeVersion,
+		Version:    version,
 		Recipients: blocks,
 		Nonce:      nonce,
 		Ciphertext: ciphertext,
@@ -175,29 +211,95 @@ func SealPayload(payload PaymentMetadata, recipients []Recipient, aad []byte) (P
 // caller that fetched the wrong payment's envelope is told so here rather than
 // discovering it against the on-chain hash later — or not at all.
 func OpenPayload(env PayloadEnvelope, privateKey *ecdh.PrivateKey, aad []byte) (PaymentMetadata, error) {
-	if env.Version != EnvelopeVersion {
-		return PaymentMetadata{}, fmt.Errorf("%w: version %d", ErrEnvelopeMalformed, env.Version)
-	}
-	if len(env.Nonce) != chacha20poly1305.NonceSize {
-		return PaymentMetadata{}, fmt.Errorf("%w: nonce is %d bytes", ErrEnvelopeMalformed, len(env.Nonce))
+	if err := checkFrame(env); err != nil {
+		return PaymentMetadata{}, err
 	}
 	if privateKey == nil {
 		return PaymentMetadata{}, ErrEnvelopeUnreadable
 	}
-
-	want := KeyID(privateKey.PublicKey().Bytes())
-	contentKey, found := unwrapMatching(env.Recipients, privateKey, want, true)
+	contentKey, found := openClassical(env.Recipients, privateKey)
 	if !found {
-		// Falls back to every block. key_id is a hint and eight bytes is not a
-		// commitment, so a reader that stopped at "no block matches my
-		// fingerprint" would refuse an envelope it can actually open whenever
-		// two keys collided — a failure that would be blamed on the store.
-		contentKey, found = unwrapMatching(env.Recipients, privateKey, want, false)
+		return PaymentMetadata{}, ErrEnvelopeUnreadable
+	}
+	return openBody(env, contentKey, aad)
+}
+
+// OpenPayloadXWing decrypts an envelope with an X-Wing seed's key.
+//
+// It tries the hybrid blocks first, then the classical blocks with the X25519
+// key the same seed holds, because a sender that predated hybrid keys sealed to
+// that half.
+func OpenPayloadXWing(env PayloadEnvelope, key *xwing.PrivateKey, aad []byte) (PaymentMetadata, error) {
+	if err := checkFrame(env); err != nil {
+		return PaymentMetadata{}, err
+	}
+	if key == nil {
+		return PaymentMetadata{}, ErrEnvelopeUnreadable
+	}
+	self := key.PublicKey()
+	want := KeyID(self)
+	contentKey, found := unwrapHybridMatching(env.Recipients, key, self, want, true)
+	if !found {
+		contentKey, found = unwrapHybridMatching(env.Recipients, key, self, want, false)
+	}
+	if !found {
+		contentKey, found = openClassical(env.Recipients, key.X25519())
 	}
 	if !found {
 		return PaymentMetadata{}, ErrEnvelopeUnreadable
 	}
+	return openBody(env, contentKey, aad)
+}
 
+// ResealPayload opens an envelope and seals its payload again, under a fresh
+// content key, to the recipients' current keys. This is how an envelope written
+// before hybrid keys stops being harvestable. The payload, and therefore the
+// hash recorded on chain, is unchanged.
+func ResealPayload(env PayloadEnvelope, key *xwing.PrivateKey, recipients []Recipient, aad []byte) (PayloadEnvelope, error) {
+	payload, err := OpenPayloadXWing(env, key, aad)
+	if err != nil {
+		return PayloadEnvelope{}, err
+	}
+	return SealPayload(payload, recipients, aad)
+}
+
+// ClassicalBlocks counts the blocks that X25519 alone protects. The content
+// key is only as safe as the weakest block, so a non-zero count means the
+// envelope can still be recorded now and read once X25519 falls.
+func (env PayloadEnvelope) ClassicalBlocks() int {
+	n := 0
+	for _, b := range env.Recipients {
+		if b != nil && len(b.KemCiphertext) == 0 {
+			n++
+		}
+	}
+	return n
+}
+
+func checkFrame(env PayloadEnvelope) error {
+	if !SupportedEnvelopeVersion(env.Version) {
+		return fmt.Errorf("%w: version %d", ErrEnvelopeMalformed, env.Version)
+	}
+	if len(env.Nonce) != chacha20poly1305.NonceSize {
+		return fmt.Errorf("%w: nonce is %d bytes", ErrEnvelopeMalformed, len(env.Nonce))
+	}
+	return nil
+}
+
+// openClassical tries the classical blocks, matching hints first and then all of them.
+func openClassical(blocks []*RecipientBlock, priv *ecdh.PrivateKey) ([]byte, bool) {
+	want := KeyID(priv.PublicKey().Bytes())
+	if key, ok := unwrapMatching(blocks, priv, want, true); ok {
+		return key, true
+	}
+	// Falls back to every block. key_id is a hint and eight bytes is not a
+	// commitment, so a reader that stopped at "no block matches my
+	// fingerprint" would refuse an envelope it can actually open whenever two
+	// keys collided, a failure that would be blamed on the store.
+	return unwrapMatching(blocks, priv, want, false)
+}
+
+func openBody(env PayloadEnvelope, contentKey, aad []byte) (PaymentMetadata, error) {
 	aead, err := chacha20poly1305.New(contentKey)
 	if err != nil {
 		return PaymentMetadata{}, err
@@ -210,7 +312,6 @@ func OpenPayload(env PayloadEnvelope, privateKey *ecdh.PrivateKey, aad []byte) (
 		// between an afternoon spent on a store bug and one spent on a key.
 		return PaymentMetadata{}, fmt.Errorf("%w: the content key was recovered but the body did not authenticate, so the ciphertext or the payment it names has been altered", ErrEnvelopeMalformed)
 	}
-
 	plaintext, err := unpad(padded)
 	if err != nil {
 		return PaymentMetadata{}, err
@@ -324,6 +425,9 @@ func unwrapMatching(blocks []*RecipientBlock, priv *ecdh.PrivateKey, want []byte
 		if block == nil {
 			continue
 		}
+		if len(block.KemCiphertext) > 0 {
+			continue // a hybrid block: X25519 alone cannot open it, by design
+		}
 		if onlyMatching && subtle.ConstantTimeCompare(block.KeyId, want) != 1 {
 			continue
 		}
@@ -368,6 +472,84 @@ func unwrap(block *RecipientBlock, priv *ecdh.PrivateKey, self []byte) ([]byte, 
 		return nil, errors.New("wrapped key is not a content key")
 	}
 	return key, nil
+}
+
+// wrapHybrid seals a copy of the content key to one X-Wing key.
+//
+// Like wrap, with the X25519 agreement replaced by X-Wing encapsulation, so
+// opening the block needs both the ML-KEM-768 and the X25519 secret.
+func wrapHybrid(contentKey, recipientXWing []byte) (*RecipientBlock, error) {
+	shared, kemCiphertext, err := xwing.Encapsulate(recipientXWing)
+	if err != nil {
+		return nil, fmt.Errorf("encapsulating to the recipient's hybrid viewing key failed: %w", err)
+	}
+	keyID := KeyID(recipientXWing)
+	wrappingKey, err := deriveHybridWrappingKey(shared, kemCiphertext, recipientXWing)
+	if err != nil {
+		return nil, err
+	}
+	aead, err := chacha20poly1305.New(wrappingKey)
+	if err != nil {
+		return nil, err
+	}
+	// A zero nonce for the same reason as wrap: the wrapping key comes from a
+	// fresh encapsulation and encrypts exactly once.
+	nonce := make([]byte, chacha20poly1305.NonceSize)
+	return &RecipientBlock{
+		KeyId:         keyID,
+		KemCiphertext: kemCiphertext,
+		WrappedKey:    aead.Seal(nil, nonce, contentKey, keyID),
+	}, nil
+}
+
+func unwrapHybridMatching(blocks []*RecipientBlock, key *xwing.PrivateKey, self, want []byte, onlyMatching bool) ([]byte, bool) {
+	for _, block := range blocks {
+		if block == nil || len(block.KemCiphertext) == 0 {
+			continue
+		}
+		if onlyMatching && subtle.ConstantTimeCompare(block.KeyId, want) != 1 {
+			continue
+		}
+		if contentKey, err := unwrapHybrid(block, key, self); err == nil {
+			return contentKey, true
+		}
+	}
+	return nil, false
+}
+
+// unwrapHybrid derives against the reader's own X-Wing public key, never the
+// block's key_id, for the reason given on unwrap.
+func unwrapHybrid(block *RecipientBlock, key *xwing.PrivateKey, self []byte) ([]byte, error) {
+	shared, err := key.Decapsulate(block.KemCiphertext)
+	if err != nil {
+		return nil, err
+	}
+	wrappingKey, err := deriveHybridWrappingKey(shared, block.KemCiphertext, self)
+	if err != nil {
+		return nil, err
+	}
+	aead, err := chacha20poly1305.New(wrappingKey)
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, chacha20poly1305.NonceSize)
+	contentKey, err := aead.Open(nil, nonce, block.WrappedKey, KeyID(self))
+	if err != nil {
+		return nil, err
+	}
+	if len(contentKey) != ContentKeyLength {
+		return nil, errors.New("wrapped key is not a content key")
+	}
+	return contentKey, nil
+}
+
+// deriveHybridWrappingKey binds the KEM ciphertext and the recipient's whole
+// X-Wing key into the derivation, as deriveWrappingKey binds both X25519 keys.
+func deriveHybridWrappingKey(shared, kemCiphertext, recipientXWing []byte) ([]byte, error) {
+	info := make([]byte, 0, len(kemCiphertext)+len(recipientXWing))
+	info = append(info, kemCiphertext...)
+	info = append(info, recipientXWing...)
+	return hkdf.Key(sha256.New, shared, nil, hybridEnvelopeDomain+"\x00"+string(info), ContentKeyLength)
 }
 
 // deriveWrappingKey turns a raw X25519 secret into a key for one block.

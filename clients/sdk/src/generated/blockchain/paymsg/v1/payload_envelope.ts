@@ -120,6 +120,19 @@ export interface RecipientBlock {
    * without the tag failing.
    */
   wrappedKey: Uint8Array;
+  /**
+   * kem_ciphertext is set on a hybrid block (envelope version 2): 1,120 bytes
+   * of X-Wing encapsulation to the recipient's xwing_public_key in x/alias.
+   * ephemeral_public_key is then empty and key_id is taken over the X-Wing key.
+   *
+   * The wrapping key is HKDF-SHA256 over the X-Wing shared secret with info
+   * "yamale/paymsg/payload-envelope/v2" || 0x00 || kem_ciphertext ||
+   * xwing_public_key. An envelope's content key is only as safe as its weakest
+   * block, so a version 2 envelope that still holds a classical block (a
+   * recipient with no hybrid key) can still be read by breaking X25519.
+   * ClassicalBlocks counts them.
+   */
+  kemCiphertext: Uint8Array;
 }
 
 function createBasePayloadEnvelope(): PayloadEnvelope {
@@ -229,7 +242,12 @@ export const PayloadEnvelope = {
 };
 
 function createBaseRecipientBlock(): RecipientBlock {
-  return { keyId: new Uint8Array(0), ephemeralPublicKey: new Uint8Array(0), wrappedKey: new Uint8Array(0) };
+  return {
+    keyId: new Uint8Array(0),
+    ephemeralPublicKey: new Uint8Array(0),
+    wrappedKey: new Uint8Array(0),
+    kemCiphertext: new Uint8Array(0),
+  };
 }
 
 export const RecipientBlock = {
@@ -242,6 +260,9 @@ export const RecipientBlock = {
     }
     if (message.wrappedKey.length !== 0) {
       writer.uint32(26).bytes(message.wrappedKey);
+    }
+    if (message.kemCiphertext.length !== 0) {
+      writer.uint32(34).bytes(message.kemCiphertext);
     }
     return writer;
   },
@@ -274,6 +295,13 @@ export const RecipientBlock = {
 
           message.wrappedKey = reader.bytes();
           continue;
+        case 4:
+          if (tag !== 34) {
+            break;
+          }
+
+          message.kemCiphertext = reader.bytes();
+          continue;
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -290,6 +318,7 @@ export const RecipientBlock = {
         ? bytesFromBase64(object.ephemeralPublicKey)
         : new Uint8Array(0),
       wrappedKey: isSet(object.wrappedKey) ? bytesFromBase64(object.wrappedKey) : new Uint8Array(0),
+      kemCiphertext: isSet(object.kemCiphertext) ? bytesFromBase64(object.kemCiphertext) : new Uint8Array(0),
     };
   },
 
@@ -304,6 +333,9 @@ export const RecipientBlock = {
     if (message.wrappedKey.length !== 0) {
       obj.wrappedKey = base64FromBytes(message.wrappedKey);
     }
+    if (message.kemCiphertext.length !== 0) {
+      obj.kemCiphertext = base64FromBytes(message.kemCiphertext);
+    }
     return obj;
   },
 
@@ -315,6 +347,7 @@ export const RecipientBlock = {
     message.keyId = object.keyId ?? new Uint8Array(0);
     message.ephemeralPublicKey = object.ephemeralPublicKey ?? new Uint8Array(0);
     message.wrappedKey = object.wrappedKey ?? new Uint8Array(0);
+    message.kemCiphertext = object.kemCiphertext ?? new Uint8Array(0);
     return message;
   },
 };

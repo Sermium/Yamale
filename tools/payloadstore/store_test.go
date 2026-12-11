@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"yamale/blockchain/x/paymsg/types"
+	"yamale/blockchain/xwing"
 )
 
 const (
@@ -665,5 +666,33 @@ func TestAStoreDoesNotServeAnotherParticipantsPayments(t *testing.T) {
 	code, body := h.do(req)
 	if code != http.StatusNotFound || body.Reason != reasonNoSuchPayment {
 		t.Fatalf("got %d %s", code, body.Reason)
+	}
+}
+
+// A version 2 envelope is stored like any other: the store reads the frame,
+// never the content, and refusing the new version would strand every payment
+// sealed to a hybrid key.
+func TestTheStoreAcceptsAHybridEnvelope(t *testing.T) {
+	h := newHarness(t)
+	k, err := xwing.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := types.SealPayload(types.PaymentMetadata{
+		Salt:                  bytes.Repeat([]byte{7}, types.MetadataSaltLength),
+		PurposeCode:           "SALA",
+		RemittanceInformation: "March salary",
+	}, []types.Recipient{{XWingPublicKey: k.PublicKey()}}, types.PaymentAAD(testParticipant, testE2E))
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob, err := env.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPut, payloadURL(testE2E), bytes.NewReader(blob))
+	req.Header.Set("Authorization", "Bearer "+testToken)
+	if code, body := h.do(req); code != http.StatusOK {
+		t.Fatalf("a version 2 envelope was refused: %d %s", code, body.Detail)
 	}
 }

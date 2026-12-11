@@ -340,10 +340,10 @@ func (s *store) put(w http.ResponseWriter, r *http.Request, participant, endToEn
 		writeJSON(w, http.StatusBadRequest, response{Status: statusError, Detail: "that is not a PayloadEnvelope"})
 		return
 	}
-	if env.Version != types.EnvelopeVersion {
+	if !types.SupportedEnvelopeVersion(env.Version) {
 		writeJSON(w, http.StatusBadRequest, response{
 			Status: statusError,
-			Detail: fmt.Sprintf("envelope version %d, this store writes and reads version %d", env.Version, types.EnvelopeVersion),
+			Detail: fmt.Sprintf("envelope version %d; this store reads versions %d and %d", env.Version, types.EnvelopeVersion, types.EnvelopeVersionHybrid),
 		})
 		return
 	}

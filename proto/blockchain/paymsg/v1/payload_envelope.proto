@@ -103,4 +103,16 @@ message RecipientBlock {
   // moved between envelopes or reassigned to a different recipient's slot
   // without the tag failing.
   bytes wrapped_key = 3;
+
+  // kem_ciphertext is set on a hybrid block (envelope version 2): 1,120 bytes
+  // of X-Wing encapsulation to the recipient's xwing_public_key in x/alias.
+  // ephemeral_public_key is then empty and key_id is taken over the X-Wing key.
+  //
+  // The wrapping key is HKDF-SHA256 over the X-Wing shared secret with info
+  // "yamale/paymsg/payload-envelope/v2" || 0x00 || kem_ciphertext ||
+  // xwing_public_key. An envelope's content key is only as safe as its weakest
+  // block, so a version 2 envelope that still holds a classical block (a
+  // recipient with no hybrid key) can still be read by breaking X25519.
+  // ClassicalBlocks counts them.
+  bytes kem_ciphertext = 4;
 }
