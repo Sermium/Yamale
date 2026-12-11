@@ -144,12 +144,24 @@ function usableXWingKey(key: Uint8Array): boolean {
   }
 }
 
+/** True when the bytes are a valid compressed secp256k1 point. */
+function validPoint(bytes: Uint8Array): boolean {
+  try {
+    secp256k1.ProjectivePoint.fromHex(bytes);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * On the accounts page: what the asking app sent, if it is a Yamale app and its
  * key is usable; 'invalid' otherwise; null when nothing was asked. Both forms
  * are read (decision C): `kem`, the X-Wing key every current app sends, and
  * `pk`, the secp256k1 key of a tab still running an older bundle. A request
- * carrying both is refused, so no one can choose the weaker form for an app.
+ * carrying both is refused only to remove any doubt about which key to seal to:
+ * someone controlling the link can send `pk` alone, but gains nothing, since they
+ * hold the private key they put in it and the box goes to the app's own fragment.
  */
 export function readHandoffRequest(search: string, apps: Record<string, string> = APPS): HandoffRequest | 'invalid' | null {
   const q = new URLSearchParams(search);
@@ -167,7 +179,7 @@ export function readHandoffRequest(search: string, apps: Record<string, string> 
     if (k && usableXWingKey(k)) appKey = { v: 2, kem: k };
   } else {
     const k = decoded(pk!);
-    if (k && k.length === 33) appKey = { v: 1, pk: k };
+    if (k && k.length === 33 && validPoint(k)) appKey = { v: 1, pk: k };
   }
   return appKey ? { appKey, state, returnUrl, origin } : 'invalid';
 }

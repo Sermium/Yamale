@@ -114,7 +114,7 @@ function Handoff({ account, request, openKey, onNotMe }: {
     let key = openKey;
     if (!key && biometricsFor(account.address)) key = await unlockWithBiometrics(account.address);
     const back = request.returnUrl.split('#')[0];
-    const fragment = sealForApp(account, request.appKey,request.origin, request.state, undefined, key);
+    const fragment = sealForApp(account, request.appKey, request.origin, request.state, undefined, key);
     key?.fill(0);
     location.replace(`${back}#${fragment}`);
   }

@@ -43,7 +43,7 @@ test('an account sealed for the app opens in the tab that asked, and is stored t
   const store = memory();
   const { appKey, state, ret } = start(session);
   assert.equal(appOrigin(ret), PAY);
-  const fragment = sealForApp(account, appKey,PAY, state);
+  const fragment = sealForApp(account, appKey, PAY, state);
   assert.ok(!fragment.includes(account.email), 'the fragment carries no readable account');
   const out = receiveHandoff('#' + fragment, PAY, session, store);
   assert.equal(out.outcome, 'imported');
@@ -55,7 +55,7 @@ test('an account sealed for the app opens in the tab that asked, and is stored t
 test('the one-time key opens one hand-off only', () => {
   const session = memory();
   const { appKey, state } = start(session);
-  const fragment = sealForApp(account, appKey,PAY, state);
+  const fragment = sealForApp(account, appKey, PAY, state);
   assert.equal(receiveHandoff('#' + fragment, PAY, session, memory()).outcome, 'imported');
   assert.equal(receiveHandoff('#' + fragment, PAY, session, memory()).outcome, 'failed');
 });
@@ -68,7 +68,7 @@ test('a box sealed for another app, or altered, does not open', () => {
 
   const again = memory();
   const s2 = start(again);
-  const good = sealForApp(account, s2.appKey,PAY, s2.state);
+  const good = sealForApp(account, s2.appKey, PAY, s2.state);
   const params = new URLSearchParams(good);
   const box = params.get('yamale-handoff')!;
   params.set('yamale-handoff', box.slice(0, -2) + (box.endsWith('A') ? 'BB' : 'AA'));
@@ -80,7 +80,7 @@ test('an app already holding another account is told so, and keeps its own', () 
   const store = memory();
   store.setItem('yamale.account', JSON.stringify({ ...account, address: 'yml1someoneelse' }));
   const { appKey, state } = start(session);
-  const out = receiveHandoff('#' + sealForApp(account, appKey,PAY, state), PAY, session, store);
+  const out = receiveHandoff('#' + sealForApp(account, appKey, PAY, state), PAY, session, store);
   assert.equal(out.outcome, 'exists');
   assert.equal(JSON.parse(store.map.get('yamale.account')!).address, 'yml1someoneelse');
 });
@@ -97,7 +97,7 @@ test('the open key travels only when it is the account’s own, and opens the ac
   const mine = { ...account, address: addressOfPublicKey(secp256k1.getPublicKey(key, true)) };
   const session = memory();
   const { appKey, state } = start(session);
-  const out = receiveHandoff('#' + sealForApp(mine, appKey,PAY, state, undefined, key), PAY, session, memory());
+  const out = receiveHandoff('#' + sealForApp(mine, appKey, PAY, state, undefined, key), PAY, session, memory());
   assert.equal(out.outcome, 'imported');
   assert.deepEqual(out.account?.address, mine.address);
   assert.deepEqual(out.key, key);
@@ -105,7 +105,7 @@ test('the open key travels only when it is the account’s own, and opens the ac
   // A key that is not the account's is dropped: the app asks for the password instead.
   const s2 = memory();
   const r2 = start(s2);
-  const wrong = receiveHandoff('#' + sealForApp(mine, r2.appKey,PAY, r2.state, undefined, new Uint8Array(32).fill(9)), PAY, s2, memory());
+  const wrong = receiveHandoff('#' + sealForApp(mine, r2.appKey, PAY, r2.state, undefined, new Uint8Array(32).fill(9)), PAY, s2, memory());
   assert.equal(wrong.outcome, 'imported');
   assert.equal(wrong.key, undefined);
 });
@@ -173,6 +173,10 @@ test('a request with both forms, neither, or an unusable key is refused', () => 
   assert.equal(ask({ state, return: ret }), 'invalid');
   assert.equal(ask({ kem: kem.slice(0, -8), state, return: ret }), 'invalid');
   assert.equal(ask({ pk: 'AAAA', state, return: ret }), 'invalid');
+  // 33 bytes, but not a point on the curve (x is not below the field prime).
+  const notPoint = new Uint8Array(33).fill(0xff);
+  notPoint[0] = 2;
+  assert.equal(ask({ pk: toBase64Url(notPoint), state, return: ret }), 'invalid');
   // The X25519 half replaced by the low-order point u = 1.
   const lowOrder = fromBase64Url(kem);
   const u1 = new Uint8Array(32);
