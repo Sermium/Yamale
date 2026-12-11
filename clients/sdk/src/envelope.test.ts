@@ -7,16 +7,20 @@ import { x25519 } from '@noble/curves/ed25519.js';
 
 import {
   ENVELOPE_VERSION,
+  ENVELOPE_VERSION_HYBRID,
   EnvelopeMalformedError,
   EnvelopeUnreadableError,
+  classicalBlockCount,
   decodeEnvelope,
   encodeEnvelope,
   keyId,
   openPayload,
   paymentAad,
+  resealPayload,
   sealPayload,
 } from './envelope.ts';
 import { metadataHash, newPaymentMetadata, verifyMetadata } from './metadata.ts';
+import { newXWingSeed, xwingPublicKey, xwingX25519Part, xwingX25519Private } from './xwing.ts';
 
 /**
  * The one file both language implementations read.
@@ -309,4 +313,181 @@ test('an envelope round-trips through its encoded form', () => {
   assert.equal(openPayload(reopened, reader.priv, aad).remittanceInformation, 'invoice 88213');
 
   assert.throws(() => decodeEnvelope(new Uint8Array([0xff, 0xff, 0xff, 0xff])), EnvelopeMalformedError);
+});
+
+const hybridVectors = JSON.parse(
+  readFileSync(fileURLToPath(new URL('../../../testdata/vectors/confidentiality-hybrid.json', import.meta.url)), 'utf8'),
+) as {
+  payload_envelope: Array<{
+    name: string;
+    instructing_participant: string;
+    end_to_end_id: string;
+    aad_hex: string;
+    envelope_hex: string;
+    version: number;
+    classical_blocks: number;
+    salt_hex: string;
+    purpose_code: string;
+    remittance_information: string;
+    hash_hex: string;
+    readers: Array<{ role: string; kind: 'hybrid' | 'classical'; seed_hex?: string; private_key_hex?: string; public_key_hex: string; xwing_public_key_hex?: string; key_id_hex: string }>;
+    non_readers: Array<{ role: string; kind: 'hybrid' | 'classical'; seed_hex?: string; private_key_hex?: string; public_key_hex: string; xwing_public_key_hex?: string; key_id_hex: string }>;
+  }>;
+};
+
+function secretOf(p: { kind: 'hybrid' | 'classical'; seed_hex?: string; private_key_hex?: string }) {
+  return p.kind === 'hybrid' ? { xwingSeed: fromHex(p.seed_hex!) } : fromHex(p.private_key_hex!);
+}
+
+// The version 2 envelope Go wrote opens here for the same readers and no others.
+test('the recorded hybrid envelope opens for every recorded reader', async () => {
+  assert.ok(hybridVectors.payload_envelope.length > 0, 'no hybrid vectors');
+  for (const v of hybridVectors.payload_envelope) {
+    const envelope = decodeEnvelope(fromHex(v.envelope_hex));
+    assert.equal(envelope.version, v.version);
+    assert.equal(classicalBlockCount(envelope), v.classical_blocks);
+    const aad = paymentAad(v.instructing_participant, v.end_to_end_id);
+    assert.equal(toHex(aad), v.aad_hex);
+
+    for (const r of v.readers) {
+      if (r.kind === 'hybrid') {
+        const pk = xwingPublicKey(fromHex(r.seed_hex!));
+        assert.equal(toHex(pk), r.xwing_public_key_hex);
+        assert.equal(toHex(keyId(pk)), r.key_id_hex);
+        assert.equal(toHex(xwingX25519Part(pk)), r.public_key_hex);
+      }
+      const got = openPayload(envelope, secretOf(r), aad);
+      assert.equal(got.remittanceInformation, v.remittance_information, r.role);
+      assert.equal(await verifyMetadata(got, fromHex(v.hash_hex)), true, r.role);
+    }
+    for (const r of v.non_readers) {
+      assert.throws(() => openPayload(envelope, secretOf(r), aad), EnvelopeUnreadableError, r.role);
+    }
+  }
+});
+
+function hybridRecipient() {
+  const xwingSeed = newXWingSeed();
+  const xwingPublic = xwingPublicKey(xwingSeed);
+  return { secret: { xwingSeed }, recipient: { publicKey: xwingX25519Part(xwingPublic), xwingPublicKey: xwingPublic } };
+}
+
+test('a mixed envelope is version 2, opens for both kinds, and counts its classical block', () => {
+  const payer = hybridRecipient();
+  const regulator = newKey();
+  const aad = paymentAad('yml1bankone', 'E2E-H1');
+  const envelope = sealPayload(newPaymentMetadata('SALA', 'March salary'), [payer.recipient, { publicKey: regulator.pub }], aad);
+  assert.equal(envelope.version, ENVELOPE_VERSION_HYBRID);
+  assert.equal(classicalBlockCount(envelope), 1);
+  assert.equal(openPayload(envelope, payer.secret, aad).remittanceInformation, 'March salary');
+  assert.equal(openPayload(envelope, regulator.priv, aad).remittanceInformation, 'March salary');
+});
+
+test('the X25519 half alone cannot open a hybrid block', () => {
+  const payer = hybridRecipient();
+  const aad = paymentAad('yml1bankone', 'E2E-H2');
+  const envelope = sealPayload(newPaymentMetadata('SALA', 'March salary'), [payer.recipient], aad);
+  assert.equal(classicalBlockCount(envelope), 0);
+  assert.throws(() => openPayload(envelope, xwingX25519Private(payer.secret.xwingSeed), aad), EnvelopeUnreadableError);
+});
+
+test('a classical-only envelope stays version 1 and a seed opens a block sealed to its X25519 half', () => {
+  const payer = hybridRecipient();
+  const aad = paymentAad('yml1bankone', 'E2E-H3');
+  const envelope = sealPayload(newPaymentMetadata('SALA', 'March salary'), [{ publicKey: payer.recipient.publicKey }], aad);
+  assert.equal(envelope.version, ENVELOPE_VERSION);
+  assert.equal(openPayload(envelope, payer.secret, aad).remittanceInformation, 'March salary');
+});
+
+test('resealing moves an old envelope to hybrid blocks only', () => {
+  const payer = hybridRecipient();
+  const payee = hybridRecipient();
+  const aad = paymentAad('yml1bankone', 'E2E-H4');
+  const old = sealPayload(newPaymentMetadata('SALA', 'March salary'),
+    [{ publicKey: payer.recipient.publicKey }, { publicKey: payee.recipient.publicKey }], aad);
+  const resealed = resealPayload(old, payer.secret, [payer.recipient, payee.recipient], aad);
+  assert.equal(resealed.version, ENVELOPE_VERSION_HYBRID);
+  assert.equal(classicalBlockCount(resealed), 0);
+  assert.equal(openPayload(resealed, payee.secret, aad).remittanceInformation, 'March salary');
+});
+
+// The shape rules, checked before any block is opened. Each case is a valid
+// envelope bent in one way; the reader holds a key that would otherwise open it.
+function shapeCase() {
+  const reader = hybridRecipient();
+  const regulator = newKey();
+  const aad = paymentAad('yml1bankone', 'E2E-SHAPE');
+  const envelope = sealPayload(newPaymentMetadata('SALA', 'March salary'), [reader.recipient, { publicKey: regulator.pub }], aad);
+  assert.equal(envelope.recipients.length, 2);
+  return { reader, regulator, aad, envelope };
+}
+
+test('an envelope of an unknown version is malformed', () => {
+  const { reader, aad, envelope } = shapeCase();
+  for (const version of [0, 3]) {
+    assert.throws(() => openPayload({ ...envelope, version }, reader.secret, aad), EnvelopeMalformedError, `version ${version}`);
+  }
+});
+
+test('a block with both an ephemeral key and a KEM ciphertext is malformed', () => {
+  const { reader, aad, envelope } = shapeCase();
+  const both = { ...envelope.recipients[0]!, ephemeralPublicKey: new Uint8Array(32).fill(9) };
+  assert.throws(() => openPayload({ ...envelope, recipients: [both, envelope.recipients[1]!] }, reader.secret, aad), EnvelopeMalformedError);
+});
+
+test('a block with neither an ephemeral key nor a KEM ciphertext is malformed', () => {
+  const { reader, aad, envelope } = shapeCase();
+  const neither = { ...envelope.recipients[1]!, ephemeralPublicKey: new Uint8Array(0) };
+  assert.throws(() => openPayload({ ...envelope, recipients: [envelope.recipients[0]!, neither] }, reader.secret, aad), EnvelopeMalformedError);
+});
+
+test('a missing block is malformed', () => {
+  const { reader, aad, envelope } = shapeCase();
+  const hole = [envelope.recipients[0]!, undefined as unknown as (typeof envelope.recipients)[number]];
+  assert.throws(() => openPayload({ ...envelope, recipients: hole }, reader.secret, aad), EnvelopeMalformedError);
+});
+
+test('a hybrid block in a version 1 envelope is malformed', () => {
+  const { reader, aad, envelope } = shapeCase();
+  assert.throws(() => openPayload({ ...envelope, version: ENVELOPE_VERSION }, reader.secret, aad), EnvelopeMalformedError);
+});
+
+test('a KEM ciphertext of the wrong length is malformed', () => {
+  const { reader, aad, envelope } = shapeCase();
+  const short = { ...envelope.recipients[0]!, kemCiphertext: envelope.recipients[0]!.kemCiphertext.slice(0, 1119) };
+  assert.throws(() => openPayload({ ...envelope, recipients: [short, envelope.recipients[1]!] }, reader.secret, aad), EnvelopeMalformedError);
+  const long = { ...envelope.recipients[0]!, kemCiphertext: concatBytes(envelope.recipients[0]!.kemCiphertext, new Uint8Array(1)) };
+  assert.throws(() => openPayload({ ...envelope, recipients: [long, envelope.recipients[1]!] }, reader.secret, aad), EnvelopeMalformedError);
+});
+
+test('a version 2 envelope with no hybrid block is malformed', () => {
+  const { regulator, aad } = shapeCase();
+  const classical = sealPayload(newPaymentMetadata('SALA', 'March salary'), [{ publicKey: regulator.pub }], aad);
+  assert.equal(classical.version, ENVELOPE_VERSION);
+  assert.throws(() => openPayload({ ...classical, version: ENVELOPE_VERSION_HYBRID }, regulator.priv, aad), EnvelopeMalformedError);
+});
+
+function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
+  const out = new Uint8Array(a.length + b.length);
+  out.set(a, 0);
+  out.set(b, a.length);
+  return out;
+}
+
+// Go refuses a hybrid recipient whose X25519 half is low-order; so must we, or
+// the envelope would be sealed to a key whose shared secret anybody can compute.
+test('sealing to a hybrid recipient with a low-order X25519 half fails', () => {
+  const pk = xwingPublicKey(newXWingSeed());
+  const lowOrder = new Uint8Array(32);
+  lowOrder[0] = 1;
+  const bad = new Uint8Array(pk);
+  bad.set(lowOrder, 1184);
+  assert.throws(() => sealPayload(newPaymentMetadata('SALA', 'x'), [{ xwingPublicKey: bad }], new Uint8Array(1)));
+  assert.throws(() => sealPayload(newPaymentMetadata('SALA', 'x'), [{ publicKey: lowOrder, xwingPublicKey: bad }], new Uint8Array(1)));
+});
+
+test('sealing refuses a hybrid key that does not belong to the classical key beside it', () => {
+  const a = hybridRecipient();
+  const b = newKey();
+  assert.throws(() => sealPayload(newPaymentMetadata('SALA', 'x'), [{ publicKey: b.pub, xwingPublicKey: a.recipient.xwingPublicKey }], new Uint8Array(1)));
 });

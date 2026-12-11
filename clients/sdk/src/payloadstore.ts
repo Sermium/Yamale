@@ -27,8 +27,10 @@ import {
   paymentAad,
   sealPayload,
   type EnvelopeRecipient,
+  type ViewingSecret,
 } from './envelope.ts';
 import { verifyMetadata, type PaymentMetadataPayload } from './metadata.ts';
+import { newXWingSeed, xwingPublicKey, xwingX25519Part } from './xwing.ts';
 
 /** Why a payload is not being shown. */
 export type PayloadUnavailableReason =
@@ -151,8 +153,8 @@ export interface PayloadStoreOptions {
   baseUrl: string;
   /** The account asking, which must match the viewing key below. */
   address: string;
-  /** The private half of a viewing key this account has registered on-chain. */
-  viewingKey: Uint8Array;
+  /** The private viewing secret: an X25519 key, or `{ xwingSeed }` for a hybrid key. */
+  viewingKey: ViewingSecret;
   fetchImpl?: typeof fetch;
 }
 
@@ -167,7 +169,7 @@ export interface PayloadStoreOptions {
 export class PayloadStoreClient {
   private readonly baseUrl: string;
   private readonly address: string;
-  private readonly viewingKey: Uint8Array;
+  private readonly viewingKey: ViewingSecret;
   private readonly fetchImpl: typeof fetch;
 
   constructor(options: PayloadStoreOptions) {
@@ -208,6 +210,7 @@ export class PayloadStoreClient {
         keyId: fromBase64(body.key_id),
         ephemeralPublicKey: fromBase64(body.ephemeral_public_key),
         wrappedKey: fromBase64(body.wrapped_nonce),
+        kemCiphertext: new Uint8Array(0),
       },
       this.viewingKey,
     );
@@ -294,4 +297,15 @@ export function viewingKeyPublic(privateKey: Uint8Array): Uint8Array {
 export function newViewingKey(): { privateKey: Uint8Array; publicKey: Uint8Array } {
   const privateKey = x25519.utils.randomSecretKey();
   return { privateKey, publicKey: x25519.getPublicKey(privateKey) };
+}
+
+/**
+ * Generates a hybrid viewing key: one 32-byte X-Wing seed, and both public
+ * halves to publish with MsgRegisterViewingKey. Keep the seed; it opens
+ * classical and hybrid blocks alike.
+ */
+export function newHybridViewingKey(): { xwingSeed: Uint8Array; publicKey: Uint8Array; xwingPublicKey: Uint8Array } {
+  const xwingSeed = newXWingSeed();
+  const xwingPublic = xwingPublicKey(xwingSeed);
+  return { xwingSeed, publicKey: xwingX25519Part(xwingPublic), xwingPublicKey: xwingPublic };
 }

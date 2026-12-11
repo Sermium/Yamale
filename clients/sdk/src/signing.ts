@@ -615,14 +615,28 @@ export function setJurisdiction(recorder: string, account: string, country: stri
  * Sending it again rotates. The previous version stays queryable, so payloads
  * already sealed to it remain openable by whoever holds that private half;
  * everything sealed afterwards goes to the new one. Nothing re-wraps history.
+ *
+ * Pass the X-Wing key too, from newHybridViewingKey, to have payment detail sealed post-quantum.
  */
-export function registerViewingKey(account: string, publicKey: Uint8Array): EncodeObject {
+export function registerViewingKey(account: string, publicKey: Uint8Array, xwingPublicKey?: Uint8Array): EncodeObject {
   if (publicKey.length !== 32) {
     throw new Error(
       `a viewing key is 32 bytes of X25519, got ${publicKey.length}; a shorter value seals envelopes that open for nobody`,
     );
   }
-  return { typeUrl: '/blockchain.alias.v1.MsgRegisterViewingKey', value: { account, publicKey } };
+  if (xwingPublicKey !== undefined) {
+    if (xwingPublicKey.length !== 1216) {
+      throw new Error(`a hybrid viewing key is 1,216 bytes of X-Wing, got ${xwingPublicKey.length}`);
+    }
+    const tail = xwingPublicKey.slice(1184);
+    if (tail.some((b, i) => b !== publicKey[i])) {
+      throw new Error('the X25519 half of the hybrid key must be the classical key registered with it');
+    }
+  }
+  return {
+    typeUrl: '/blockchain.alias.v1.MsgRegisterViewingKey',
+    value: { account, publicKey, xwingPublicKey: xwingPublicKey ?? new Uint8Array(0) },
+  };
 }
 
 /**

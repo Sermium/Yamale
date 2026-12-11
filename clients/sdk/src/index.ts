@@ -295,19 +295,27 @@ export {
  */
 export {
   ENVELOPE_VERSION,
+  ENVELOPE_VERSION_HYBRID,
   VIEWING_KEY_BYTES,
   EnvelopeMalformedError,
   EnvelopeUnreadableError,
+  classicalBlockCount,
+  classicalPrivateKey,
   decodeEnvelope,
   encodeEnvelope,
   keyId,
   openPayload,
   openRecipientBlock,
   paymentAad,
+  resealPayload,
   sealPayload,
   sealToViewingKey,
+  validateEnvelopeShape,
   type EnvelopeRecipient,
+  type HybridViewingSecret,
+  type ViewingSecret,
 } from './envelope.ts';
+export { newXWingSeed, xwingPublicKey, xwingX25519Part } from './xwing.ts';
 
 /**
  * Retrieving that payload, and the vocabulary for when there is none.
@@ -320,6 +328,7 @@ export {
 export {
   PayloadStoreClient,
   describeUnavailable,
+  newHybridViewingKey,
   newViewingKey,
   sealForStore,
   viewingKeyPublic,
