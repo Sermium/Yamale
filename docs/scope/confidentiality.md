@@ -129,7 +129,9 @@ envelope's construction and changes only the per-recipient key agreement:
   are on every envelope.
 - **Old envelopes** stay version 1 and readable. `ResealPayload` (Go) or
   `resealPayload` (TypeScript) opens one and seals it again to current keys,
-  and the store accepts the result as a replacement under the same payment.
+  and only the instructing participant, who holds the write token, can store the
+  replacement under the same payment. It protects against future capture only;
+  a copy taken before the reseal stays exposed.
   This is offered, not forced.
 
 Both languages are held to the draft's X-Wing vectors

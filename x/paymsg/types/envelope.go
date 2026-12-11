@@ -252,9 +252,9 @@ func OpenPayloadXWing(env PayloadEnvelope, key *xwing.PrivateKey, aad []byte) (P
 }
 
 // ResealPayload opens an envelope and seals its payload again, under a fresh
-// content key, to the recipients' current keys. This is how an envelope written
-// before hybrid keys stops being harvestable. The payload, and therefore the
-// hash recorded on chain, is unchanged.
+// content key, to the recipients' current keys. This protects an old envelope only
+// against capture after the reseal; a copy captured before it stays exposed.
+// The payload, and therefore the hash recorded on chain, is unchanged.
 func ResealPayload(env PayloadEnvelope, key *xwing.PrivateKey, recipients []Recipient, aad []byte) (PayloadEnvelope, error) {
 	payload, err := OpenPayloadXWing(env, key, aad)
 	if err != nil {

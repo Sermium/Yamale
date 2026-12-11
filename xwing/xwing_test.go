@@ -178,6 +178,27 @@ func TestValidatePublicKey(t *testing.T) {
 	if _, _, err := Encapsulate(lowOrder); err == nil {
 		t.Fatal("Encapsulate succeeded to a low-order key")
 	}
+	// The RFC 7748 / libsodium low-order encodings, little-endian, including
+	// the non-canonical ones. Each must be refused.
+	for name, enc := range map[string]string{
+		"0":        "0000000000000000000000000000000000000000000000000000000000000000",
+		"1":        "0100000000000000000000000000000000000000000000000000000000000000",
+		"order 8":  "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800",
+		"order 8b": "5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157",
+		"p-1":      "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+		"p":        "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+		"p+1":      "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+	} {
+		x, err := hex.DecodeString(enc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pk := append([]byte(nil), k.PublicKey()...)
+		copy(pk[mlkem.EncapsulationKeySize768:], x)
+		if err := ValidatePublicKey(pk); err == nil {
+			t.Errorf("low-order encoding %s was accepted", name)
+		}
+	}
 	// 0xFFF in the first 12-bit coefficient is above q = 3329, which FIPS 203
 	// requires an encapsulation key check to refuse.
 	badM := append([]byte(nil), k.PublicKey()...)

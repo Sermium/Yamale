@@ -125,7 +125,7 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 					RpcMethod:      "RegisterViewingKey",
 					Use:            "register-viewing-key [public-key]",
 					Short:          "Publish the public key your payment payloads are sealed to (X25519, optionally with its X-Wing hybrid form)",
-					Long:           "Only the public half. Pass --xwing-public-key with the 1,216-byte X-Wing key whose last 32 bytes are public-key, to have payment detail sealed post-quantum. Sending it again rotates: the old version stays queryable so payloads already sealed to it remain readable, and new payloads are sealed to the new one.",
+					Long:           "Only the public half. Pass --xwing-public-key with the 1,216-byte X-Wing key whose last 32 bytes are public-key, to have your copy of payment detail wrapped post-quantum. An envelope is post-quantum only when every recipient's key is, so one hybrid key protects that account's copy and nothing more. Sending it again rotates: the old version stays queryable so payloads already sealed to it remain readable, and new payloads are sealed to the new one.",
 					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "public_key"}},
 				},
 				{

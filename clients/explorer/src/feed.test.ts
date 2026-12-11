@@ -325,3 +325,19 @@ test('an event attribute is unquoted once, in one place', () => {
   const outcome = feed.find((e) => e.approval)!;
   assert.equal(outcome.approval?.proposalId, '2');
 });
+
+test('a hybrid viewing key is described as one account copy only', () => {
+  const msg = (extra: Record<string, unknown>) => ({
+    '@type': '/blockchain.alias.v1.MsgRegisterViewingKey',
+    account: ALICE,
+    public_key: 'AAAA',
+    ...extra,
+  });
+  const hybrid = decode(msg({ xwing_public_key: 'AAAA' }), { names: { [ALICE]: 'Alice' } });
+  assert.equal(
+    hybrid.summary,
+    'Alice published a post-quantum viewing key, so their copy of payment detail is wrapped against future quantum decryption',
+  );
+  const classical = decode(msg({}), { names: { [ALICE]: 'Alice' } });
+  assert.equal(classical.summary, 'Alice published a viewing key, so payment detail addressed to them can be encrypted');
+});

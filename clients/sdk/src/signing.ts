@@ -616,7 +616,9 @@ export function setJurisdiction(recorder: string, account: string, country: stri
  * already sealed to it remain openable by whoever holds that private half;
  * everything sealed afterwards goes to the new one. Nothing re-wraps history.
  *
- * Pass the X-Wing key too, from newHybridViewingKey, to have payment detail sealed post-quantum.
+ * Pass the X-Wing key too, from newHybridViewingKey, to have this account's copy
+ * of payment detail wrapped post-quantum. An envelope is post-quantum only when
+ * every recipient's key is; the weakest block decides.
  */
 export function registerViewingKey(account: string, publicKey: Uint8Array, xwingPublicKey?: Uint8Array): EncodeObject {
   if (publicKey.length !== 32) {

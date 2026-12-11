@@ -379,7 +379,8 @@ func (m *MsgSetJurisdictionResponse) GetId() string {
 	return ""
 }
 
-// MsgRegisterViewingKey publishes the sending account's X25519 public key.
+// MsgRegisterViewingKey publishes the sending account's X25519 public key. A
+// hybrid X-Wing form of the same key may accompany it.
 //
 // Self-signed, unlike the jurisdiction beside it, and the difference is not an
 // oversight. A jurisdiction is a claim about somebody that they must not be
@@ -397,8 +398,9 @@ type MsgRegisterViewingKey struct {
 	// and nothing on this chain has any use for it.
 	PublicKey []byte `protobuf:"bytes,2,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
 	// xwing_public_key is optional: 1,216 bytes of X-Wing whose last 32 bytes
-	// are public_key. Registering it makes payment detail sealed to this account
-	// post-quantum. See ViewingKey.xwing_public_key.
+	// are public_key. Registering it makes this account's copy of payment detail
+	// post-quantum; an envelope is post-quantum only when every recipient's key
+	// is. See ViewingKey.xwing_public_key.
 	XwingPublicKey []byte `protobuf:"bytes,3,opt,name=xwing_public_key,json=xwingPublicKey,proto3" json:"xwing_public_key,omitempty"`
 }
 

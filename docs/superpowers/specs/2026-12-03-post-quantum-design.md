@@ -116,13 +116,15 @@ settings are in `deploy/yamale-us/gate/recovery-tls.conf`.
 
 ### Step 2: payment details
 
-- **x/alias viewing keys.** A new field, `mlkem_public_key` (1,184 bytes,
-  ML-KEM-768), beside the X25519 key. A participant re-registers a key version
-  that carries both.
+- **x/alias viewing keys.** (Superseded: see Built below.) A new field,
+  `mlkem_public_key` (1,184 bytes, ML-KEM-768), beside the X25519 key. As built:
+  `xwing_public_key`, the full 1,216-byte X-Wing key, whose X25519 half equals
+  `public_key`. A participant re-registers a key version that carries both.
 - **x/paymsg envelopes.** Envelope version 2 wraps the content key with X-Wing
   for every recipient whose key version has both halves. Version 1 stays
   readable for ever.
-- **Chain upgrade.** This needs one: I submit the proposal and you vote.
+- **Chain upgrade.** (Superseded: see Built below.) It needs one, and it ships
+  together with x/emailpay, so validators upgrade once.
 - **Old envelopes.** Envelopes already written stay classical. Re-sealing them
   needs each recipient to open and re-wrap, so it is offered as a tool, not
   forced.
@@ -133,9 +135,9 @@ settings are in `deploy/yamale-us/gate/recovery-tls.conf`.
   `public_key`, so a holder keeps one 32-byte seed rather than two keys.
 - **Chain upgrade.** Not proposed yet: it waits for x/emailpay, so validators
   upgrade once.
-- **Envelopes.** They are off chain and are written as version 2 by any build of
-  the SDK from now on, but only for recipients that have registered a hybrid
-  key, which needs the upgrade.
+- **Envelopes.** They are off chain. An envelope is version 2 only when at
+  least one recipient has registered a hybrid key, which needs the upgrade;
+  otherwise it stays version 1.
 
 ### Step 3: the app-level boxes
 

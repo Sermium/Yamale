@@ -38,7 +38,7 @@ import {
   xwingX25519Private,
 } from './xwing.ts';
 
-/** The envelope format this build writes and reads. */
+/** The classical envelope version. Version 1 is written when no recipient has a hybrid key; this build reads both versions. */
 export const ENVELOPE_VERSION = 1;
 
 /**

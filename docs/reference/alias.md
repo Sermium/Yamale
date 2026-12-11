@@ -105,7 +105,7 @@ It carries no identifier field on purpose, and no country field either. The chai
 
 Signed by the `account` field.
 
-MsgRegisterViewingKey publishes the sending account's X25519 public key.
+MsgRegisterViewingKey publishes the sending account's X25519 public key. A hybrid X-Wing form of the same key may accompany it.
 
 Self-signed, unlike the jurisdiction beside it, and the difference is not an oversight. A jurisdiction is a claim about somebody that they must not be able to make for themselves; a viewing key is a claim only about which key can decrypt payloads addressed to the sender, and an account that publishes a key it does not hold has locked itself out of its own payment detail and nobody else out of anything.
 
@@ -115,7 +115,7 @@ Sending it again rotates: the previous version stays queryable so historical env
 | --- | --- | --- |
 | `account` | string |  |
 | `public_key` | bytes | public_key is 32 bytes of X25519. The private half never leaves the holder, and nothing on this chain has any use for it. |
-| `xwing_public_key` | bytes | xwing_public_key is optional: 1,216 bytes of X-Wing whose last 32 bytes are public_key. Registering it makes payment detail sealed to this account post-quantum. See ViewingKey.xwing_public_key. |
+| `xwing_public_key` | bytes | xwing_public_key is optional: 1,216 bytes of X-Wing whose last 32 bytes are public_key. Registering it makes this account's copy of payment detail post-quantum; an envelope is post-quantum only when every recipient's key is. See ViewingKey.xwing_public_key. |
 
 ### MsgRevokeRole
 
