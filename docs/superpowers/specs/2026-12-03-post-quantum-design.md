@@ -149,12 +149,20 @@ settings are in `deploy/yamale-us/gate/recovery-tls.conf`.
 - **Email escrow spec.** It switches its sealed boxes to X-Wing before any code
   is written.
 
-**Step 3 in detail (approved 2026-12-11).**
+**Step 3 in detail (approved 2026-12-11; card vault deferred to step 4 the same day).**
 
-- **The account's KEM key.** The 32-byte X-Wing seed is
+The owner deferred the card vault to step 4. The KEM seed below would be
+derived from the account key, whose public half is on chain. A quantum attacker
+who recovers that key also derives the vault key, and could sign as the shop
+anyway. So a vault version 2 box protects nothing until accounts have
+post-quantum signing keys. In step 4 the vault's KEM key comes from the new
+post-quantum account secret instead. The three bullets marked "Deferred to
+step 4" are kept as the record of what was approved, and are not built.
+
+- **Deferred to step 4. The account's KEM key.** The 32-byte X-Wing seed is
   `HKDF-SHA256(ikm = account private key, salt = none, info = "yamale/kem/v1", 32)`.
   Nothing new is stored, and a restored account has the same KEM key.
-- **A KEM key is signed by its account (decision A).** The server is not
+- **Deferred to step 4. A KEM key is signed by its account (decision A).** The server is not
   trusted to say which KEM key belongs to whom. A member publishes its X-Wing
   public key together with a secp256k1 signature, made with its account key,
   over `SHA-256("yamale/kem/v1" || 0x00 || address || 0x00 || xwing_public_key)`.
@@ -165,7 +173,7 @@ settings are in `deploy/yamale-us/gate/recovery-tls.conf`.
   - Where it is published: for the card vault, the traceability API, because
     that is where members' keys already live. "The accounts API" above meant
     whichever service already holds the member's key.
-- **Card vault, box version 2.**
+- **Deferred to step 4. Card vault, box version 2 (and decision B).**
   - A member with a verified KEM key gets a version 2 box. It is X-Wing
     encapsulation, then HKDF-SHA256 over the shared secret with info
     `yamale-traceability/cardvault/v2:<jewel>:<member>` || 0x00 ||
@@ -190,7 +198,26 @@ settings are in `deploy/yamale-us/gate/recovery-tls.conf`.
   page is a separate step that needs the owner's approval. None of it touches
   the chain.
 
+**Built 2026-12-11 (plan `docs/superpowers/plans/2026-12-11-pq-step3-app-boxes.md`). Not deployed.**
+
+- **Hand-off version 2** is in `clients/shared/account/handoff.ts`.
+  - The app sends `kem` (base64url, 1,622 characters) and no `pk`. It keeps its
+    seed in session storage under `yamale.handoff2.<state>`.
+  - The box is `0x02 || kem_ciphertext (1,120) || nonce (12) ||
+    ChaCha20-Poly1305`, with the version byte as associated data. The fragment
+    keeps its name, `yamale-handoff`.
+  - The accounts page answers both forms and refuses a request carrying both.
+  - An app still opens a version 1 box for a hand-off its older bundle started.
+  - Deploy the accounts page first, then the apps (pay, Jewels). Otherwise
+    their "Sign in with Yamale" fails.
+- **Email escrow spec.** Its boxes are X-Wing: 2,173 bytes, version byte 0x01,
+  the chain id and the commitment in the HKDF info, and a seal key that is a
+  random X-Wing seed.
+- **Card vault.** Unchanged: deferred to step 4, as above.
+
 ### Step 4: signatures (planning, not building)
+
+- **The card vault moves here from step 3:** its KEM key will come from the new post-quantum account secret, not from the secp256k1 account key.
 
 Signatures cannot be harvested, so they are not urgent. They become urgent the
 moment a large quantum computer exists, and the chain's are the hardest part:

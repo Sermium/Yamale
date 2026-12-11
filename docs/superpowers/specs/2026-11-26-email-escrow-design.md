@@ -1,6 +1,8 @@
 # Money sent to an email waits on the chain: x/emailpay
 
-Status: decisions taken 2026-11-26 (see the end); nothing built yet.
+Status: decisions taken 2026-11-26 (see the end); nothing built yet. The sealed
+boxes were switched to X-Wing on 2026-12-11, before any code (post-quantum
+step 3).
 
 ## What it replaces, and why
 
@@ -98,7 +100,7 @@ message Escrow {
 message Attestor {
   string name = 1;           // "custodian", "recovery"
   bytes sign_pubkey = 2;     // secp256k1, compressed, 33 bytes
-  bytes seal_pubkey = 3;     // secp256k1, compressed, 33 bytes, a different key
+  bytes seal_pubkey = 3;     // X-Wing (ML-KEM-768 + X25519), 1,216 bytes
 }
 
 message Params {
@@ -112,9 +114,20 @@ message Params {
 
 **The email never appears on chain.** The commitment uses a random 32-byte salt
 that is not on chain, so it cannot be matched against a list of addresses. Each
-`sealed` box is an ECIES box (secp256k1 ECDH + HKDF-SHA256 + ChaCha20-Poly1305,
-the construction already used in clients/shared/account/handoff.ts), sealed to
-one attestor's `seal_pubkey`. It holds `{email, salt, note}`, padded to 1,024
+`sealed` box is sealed to one attestor's `seal_pubkey` with X-Wing, the hybrid
+of ML-KEM-768 and X25519, so a copy of the chain kept today cannot be opened
+later by a quantum computer alone: ML-KEM would have to fall too
+(docs/superpowers/specs/2026-12-03-post-quantum-design.md, step 3). The seal
+key is a random 32-byte X-Wing seed, derived from nothing else. The
+construction is that of hand-off version 2 in clients/shared/account/handoff.ts:
+
+    box = 0x01 || kem_ciphertext (1,120) || nonce (12) || ChaCha20-Poly1305 (1,024 + 16)
+    key = HKDF-SHA256(ikm = X-Wing shared secret, salt = none, length 32,
+                      info = "yamale/emailpay/seal/v1:" || chain_id || 0x00 ||
+                             commitment || kem_ciphertext || seal_pubkey)
+    aad = the version byte, 0x01
+
+so every box is exactly 2,173 bytes. It holds `{email, salt, note}`, padded to 1,024
 bytes so the length leaks neither the address nor the message. `note` is the
 sender's message: at most 280 characters and 800 bytes of UTF-8, possibly empty.
 Like the address, it never appears on chain in the clear.
@@ -128,7 +141,7 @@ pose as somebody else. The name comes from x/alias.
 **MsgSendToEmail** `{sender, amount, commitment, sealed[]}`. Signer: sender.
 - `amount.denom` is in `minimums` and `amount` ≥ that minimum.
 - `commitment` is 32 bytes. `len(sealed)` equals `len(attestors)`, and each box is
-  at most 1,100 bytes.
+  exactly 2,173 bytes and begins with the version byte 0x01.
 - The sender has fewer than `max_open_per_sender` open escrows.
 - The amount moves sender → module account through the bank. The **freeze and
   every send restriction apply** (x/enforcement's SendRestriction sits on the
@@ -163,8 +176,9 @@ yet. Emits `email_send_cancelled`.
 **MsgUpdateParams** `{authority, params}`. Signer: the gov module account only.
 Validates:
 - at least one attestor;
-- the keys are 33 bytes and parse;
-- the sign keys are distinct, and no sign key equals a seal key;
+- the sign keys are 33 bytes and parse; the seal keys pass
+  `xwing.ValidatePublicKey` (1,216 bytes, no low-order X25519 half);
+- the sign keys are distinct, and so are the seal keys;
 - every minimum is positive;
 - every limit is at least 1.
 
@@ -200,10 +214,10 @@ tests after every operation.
 
 ## Account services (tools/custodian, both roles)
 
-Each service gets two new secp256k1 keys:
-- the release-signing key: `/etc/yamale/custodian.emailpay-sign-key`, and
+Each service gets two new keys:
+- the release-signing key, secp256k1: `/etc/yamale/custodian.emailpay-sign-key`, and
   `/etc/yamale/recovery.emailpay-sign-key` on the Pi;
-- the seal key: `/etc/yamale/custodian.emailpay-seal-key`, and
+- the seal key, a 32-byte X-Wing seed: `/etc/yamale/custodian.emailpay-seal-key`, and
   `/etc/yamale/recovery.emailpay-seal-key` on the Pi.
 
 They live outside the data directory, like the sign-in code key. They are never
@@ -302,7 +316,8 @@ per recipient.
   - expiry with a backlog larger than `max_expiries_per_block`;
   - genesis export → import byte-identical, with the indexes rebuilt.
 - **Signature vectors.** A Go test and a TypeScript test both compute the release
-  digest and an ECIES box from fixed inputs and must agree byte for byte, so the
+  digest and an X-Wing box from fixed inputs (the encapsulation randomness
+  included, as testdata/vectors/xwing-draft.json does) and must agree byte for byte, so the
   services and the client cannot drift from the chain.
 - **Simulation.** Send and cancel as weighted operations. Release needs attestor
   keys, so the simulation genesis seeds known attestor keys and the release
