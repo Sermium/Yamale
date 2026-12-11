@@ -53,7 +53,7 @@ migration timeline is 2029).
 | SSH to yamale-us / Pi / this PC | mlkem768x25519 / sntrup761x25519 / mlkem768x25519 | none | none |
 | yamale-us → Pi (account recovery service) over the tailnet | WireGuard, Curve25519 only | **high**: passwords and holdings cross it at every sign-in | step 1 |
 | Payment details (x/paymsg envelopes, x/alias viewing keys) | X25519 | **high**: kept for years by participants and regulators | step 2 |
-| Card vault boxes (traceability API) | secp256k1 ECDH | medium: card secrets live until the piece is sold | step 3 |
+| Card vault boxes (traceability API) | secp256k1 ECDH | medium: card secrets live until the piece is sold | step 4 (deferred from step 3) |
 | Account hand-off between apps | secp256k1 ECDH | low: carried in the page address, never sent to a server | step 3 |
 | Email escrow (x/emailpay, designed, not built) | secp256k1 ECDH in the design | would be high: stored on chain | step 3: design it hybrid before building |
 | Password reset (designed) | symmetric split | none | none |
