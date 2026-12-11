@@ -696,3 +696,50 @@ func TestTheStoreAcceptsAHybridEnvelope(t *testing.T) {
 		t.Fatalf("a version 2 envelope was refused: %d %s", code, body.Detail)
 	}
 }
+
+// The store refuses an envelope whose blocks do not fit its version, and one
+// whose version it does not read, while the sender still holds the payload.
+func TestTheStoreRefusesAMalformedShapeAndAnUnknownVersion(t *testing.T) {
+	h := newHarness(t)
+	k, err := xwing.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	seal := func() types.PayloadEnvelope {
+		env, err := types.SealPayload(types.PaymentMetadata{
+			Salt:                  bytes.Repeat([]byte{7}, types.MetadataSaltLength),
+			PurposeCode:           "SALA",
+			RemittanceInformation: "March salary",
+		}, []types.Recipient{{XWingPublicKey: k.PublicKey()}}, types.PaymentAAD(testParticipant, testE2E))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return env
+	}
+	both := seal()
+	both.Recipients[0].EphemeralPublicKey = bytes.Repeat([]byte{1}, 32)
+	downgraded := seal()
+	downgraded.Version = types.EnvelopeVersion
+	noHybrid := seal()
+	noHybrid.Recipients[0] = &types.RecipientBlock{KeyId: noHybrid.Recipients[0].KeyId, EphemeralPublicKey: bytes.Repeat([]byte{1}, 32), WrappedKey: noHybrid.Recipients[0].WrappedKey}
+	unknown0, unknown3 := seal(), seal()
+	unknown0.Version, unknown3.Version = 0, 3
+
+	for name, env := range map[string]types.PayloadEnvelope{
+		"both ephemeral key and KEM ciphertext": both,
+		"hybrid block in a version 1 envelope":   downgraded,
+		"version 2 with no hybrid block":         noHybrid,
+		"version 0":                              unknown0,
+		"version 3":                              unknown3,
+	} {
+		blob, err := env.Marshal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPut, payloadURL(testE2E), bytes.NewReader(blob))
+		req.Header.Set("Authorization", "Bearer "+testToken)
+		if code, _ := h.do(req); code != http.StatusBadRequest {
+			t.Errorf("%s: got %d, want 400", name, code)
+		}
+	}
+}

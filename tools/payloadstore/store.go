@@ -347,6 +347,13 @@ func (s *store) put(w http.ResponseWriter, r *http.Request, participant, endToEn
 		})
 		return
 	}
+	// The store reads the frame, never the content, but a block that does not
+	// fit its version is refused here for the same reason as a wrong version:
+	// the sender still holds the payload and can seal it again.
+	if err := env.ValidateShape(); err != nil {
+		writeJSON(w, http.StatusBadRequest, response{Status: statusError, Detail: err.Error()})
+		return
+	}
 	if len(env.Recipients) == 0 {
 		writeJSON(w, http.StatusBadRequest, response{
 			Status: statusError,

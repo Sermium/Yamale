@@ -277,11 +277,59 @@ func (env PayloadEnvelope) ClassicalBlocks() int {
 }
 
 func checkFrame(env PayloadEnvelope) error {
-	if !SupportedEnvelopeVersion(env.Version) {
-		return fmt.Errorf("%w: version %d", ErrEnvelopeMalformed, env.Version)
+	if err := env.ValidateShape(); err != nil {
+		return err
 	}
 	if len(env.Nonce) != chacha20poly1305.NonceSize {
 		return fmt.Errorf("%w: nonce is %d bytes", ErrEnvelopeMalformed, len(env.Nonce))
+	}
+	return nil
+}
+
+// ValidateShape checks that an envelope's blocks are the kind its version
+// allows, without opening anything. Every opener calls it, and so does the
+// payload store, so a block is never read under the rules of a version it was
+// not written for.
+//
+// The rules, all refusals wrapping ErrEnvelopeMalformed:
+//  1. the version is 1 or 2;
+//  2. every block is non-nil and has exactly one of ephemeral_public_key and
+//     kem_ciphertext, never both and never neither;
+//  3. in version 1, no block has a kem_ciphertext;
+//  4. in version 2, a block with a kem_ciphertext has one of exactly
+//     xwing.CiphertextSize bytes;
+//  5. a version 2 envelope has at least one such hybrid block, because sealing
+//     writes an all-classical envelope as version 1.
+//
+// Version 2 keeps classical blocks for recipients with no hybrid key, so they
+// are allowed there. Their key length is checked when they are opened.
+func (env PayloadEnvelope) ValidateShape() error {
+	if !SupportedEnvelopeVersion(env.Version) {
+		return fmt.Errorf("%w: version %d", ErrEnvelopeMalformed, env.Version)
+	}
+	hybrid := 0
+	for i, b := range env.Recipients {
+		if b == nil {
+			return fmt.Errorf("%w: recipient block %d is empty", ErrEnvelopeMalformed, i)
+		}
+		hasKEM := len(b.KemCiphertext) > 0
+		hasEphemeral := len(b.EphemeralPublicKey) > 0
+		switch {
+		case hasKEM && hasEphemeral:
+			return fmt.Errorf("%w: recipient block %d has both an ephemeral key and a KEM ciphertext", ErrEnvelopeMalformed, i)
+		case !hasKEM && !hasEphemeral:
+			return fmt.Errorf("%w: recipient block %d has neither an ephemeral key nor a KEM ciphertext", ErrEnvelopeMalformed, i)
+		case hasKEM && env.Version == EnvelopeVersion:
+			return fmt.Errorf("%w: recipient block %d is hybrid in a version %d envelope", ErrEnvelopeMalformed, i, EnvelopeVersion)
+		case hasKEM && len(b.KemCiphertext) != xwing.CiphertextSize:
+			return fmt.Errorf("%w: recipient block %d has a %d-byte KEM ciphertext, want %d", ErrEnvelopeMalformed, i, len(b.KemCiphertext), xwing.CiphertextSize)
+		}
+		if hasKEM {
+			hybrid++
+		}
+	}
+	if env.Version == EnvelopeVersionHybrid && hybrid == 0 {
+		return fmt.Errorf("%w: a version %d envelope has no hybrid block", ErrEnvelopeMalformed, EnvelopeVersionHybrid)
 	}
 	return nil
 }
