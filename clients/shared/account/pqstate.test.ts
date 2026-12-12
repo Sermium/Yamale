@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { secretV2 } from '../../sdk/src/accountsecret.ts';
 import { bindingDigest, bindingMatchesSeed, type Binding } from '../../sdk/src/pqbinding.ts';
-import { adoptKey, readAccount, sealedVersion, unlockAccount, updateAccount, type KeyStore } from './device.ts';
+import { adoptKey, readAccount, resealAccount, sealedVersion, unlockAccount, updateAccount, type KeyStore } from './device.ts';
 import { backedUpElsewhere, finishBackup, forgetPq, pqState, requestBackupCode, staleHere, startFirstOpen, type PqContext } from './pqstate.ts';
 
 const PASSWORD = 'the long password';
@@ -123,4 +123,20 @@ test('a back-up whose activation is refused with 409 drops the seed and seals th
   assert.equal(sealedVersion(readAccount(w.ctx.store)!), 1, 'sealed again as version 1');
   assert.deepEqual(await unlockAccount(readAccount(w.ctx.store)!, PASSWORD), key());
   assert.equal(pqState().outcome, outcome);
+});
+
+test('a password change whose activation is refused with 409 reseals nothing: the new password still opens this device', async () => {
+  forgetPq();
+  const w = world({ activateConflict: true });
+  const NEW_PASSWORD = 'the new long password';
+  await adoptKey(key(), 'a@b.c', PASSWORD, w.ctx.store);
+  updateAccount({ protection: 'enrolled' }, w.ctx.store);
+  const next = await startFirstOpen(key(), PASSWORD, w.ctx); // p.password is the old one
+  assert.equal(pqState().outcome, 'backup');
+  // The password screen reseals under the new password, then reports the deposit.
+  await resealAccount(next, NEW_PASSWORD, w.ctx.store);
+  await backedUpElsewhere(next);
+  assert.equal(pqState().outcome, 'elsewhere');
+  assert.deepEqual(await unlockAccount(readAccount(w.ctx.store)!, NEW_PASSWORD), next, 'still sealed under the new password');
+  await assert.rejects(unlockAccount(readAccount(w.ctx.store)!, PASSWORD));
 });

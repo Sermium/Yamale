@@ -135,8 +135,12 @@ export async function firstOpen(input: FirstOpenInput, deps: FirstOpenDeps): Pro
  * A version 2 copy lost its claim (409 on renewal, another account's active or
  * pending binding on a look, or 409 on activation): the seed is discarded, the
  * copy sealed again as version 1, and the open behaves as a version 1 one
- * would. It cannot loop: the second look holds a version 1 secret, which no
- * branch above sends back here.
+ * would. The second look holds a version 1 secret, so the branches that send
+ * a version 2 secret here do not apply. A version 1 input can reach it again
+ * (afterClaim, if a fresh seed's activation answers 409), but only because a
+ * different binding is then live: the next look finds it and answers
+ * 'elsewhere' or 'waiting' without claiming, so the recursion is one level
+ * deeper at most in practice and each level needs another 409 from the server.
  */
 export async function lost(input: FirstOpenInput, deps: FirstOpenDeps): Promise<FirstOpenResult> {
   const v1 = parseSecret(input.secret).key.slice();

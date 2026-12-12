@@ -124,9 +124,11 @@ export async function backedUpElsewhere(secret: Uint8Array): Promise<void> {
   const digest = bindingDigest(p.binding);
   if (digest) updateAccount({ pqBackup: digest }, p.ctx.store);
   const done = await activate({ activate: (s, b) => activateBinding(s, b, p.ctx.chainId, p.ctx.fetchImpl ?? fetch) }, p.secret, p.binding);
-  const outcome = done.outcome === 'elsewhere' ? await dropSeed(p) : done.outcome;
+  // On a 409 nothing is resealed here: the caller has just resealed the device
+  // copy under the NEW password, while p.password is the old one. The next
+  // password open discards the version 2 seed with the right password.
   if (done.outcome === 'ready' || done.outcome === 'elsewhere') { p.secret.fill(0); pending = null; }
-  set({ outcome });
+  set({ outcome: done.outcome });
 }
 
 /**
