@@ -40,7 +40,6 @@
  * travels as `pk`.
  */
 
-import { x25519 } from '@noble/curves/ed25519.js';
 import { secp256k1 } from '@noble/curves/secp256k1';
 import { chacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { hkdf } from '@noble/hashes/hkdf.js';
@@ -48,8 +47,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 
 import { addressOfPublicKey, compressedPublicKey, fromBase64Url, toBase64Url, toHex, fromHex } from '../../sdk/src/jewel.ts';
 import {
-  XWING_CIPHERTEXT_BYTES, XWING_PUBLIC_KEY_BYTES, XWING_SEED_BYTES,
-  xwingDecapsulate, xwingEncapsulate, xwingPublicKey, xwingX25519Part,
+  XWING_CIPHERTEXT_BYTES, XWING_SEED_BYTES, usableXWingKey, xwingDecapsulate, xwingEncapsulate, xwingPublicKey,
 } from '../../sdk/src/xwing.ts';
 import { readAccount, writeImportedAccount, type KeyStore, type StoredAccount } from './device.ts';
 
@@ -124,23 +122,6 @@ function decoded(s: string): Uint8Array | null {
     return fromBase64Url(s);
   } catch {
     return null;
-  }
-}
-
-/**
- * Whether anything can be sealed to this X-Wing key. Go's
- * xwing.ValidatePublicKey refuses a low-order X25519 half by a trial agreement;
- * noble's x25519 throws on a low-order point, so the same trial refuses the same
- * keys here. The trial encapsulation refuses an ML-KEM half that cannot be used.
- */
-function usableXWingKey(key: Uint8Array): boolean {
-  if (key.length !== XWING_PUBLIC_KEY_BYTES) return false;
-  try {
-    x25519.getSharedSecret(x25519.utils.randomSecretKey(), xwingX25519Part(key));
-    xwingEncapsulate(key);
-    return true;
-  } catch {
-    return false;
   }
 }
 
