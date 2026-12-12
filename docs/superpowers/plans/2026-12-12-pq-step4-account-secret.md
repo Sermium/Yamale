@@ -40,11 +40,11 @@
 | Binding (JSON, at the API and in the apps) | `{"address", "secp256k1_public_key", "xwing_public_key", "mldsa65_public_key", "secp256k1_signature", "mldsa65_signature"}`, every byte string standard padded base64 (Go `[]byte`). |
 | Binding digest | SHA-256 of the binding message, lower-case hex: names a binding whatever its signatures' randomness. |
 | `GET /v1/pq/binding/{address}` | 200 `{"binding", "state": "pending"\|"active", "expires_at"}` (`expires_at` omitted once active); 404 for none or an expired pending; 400 for a bad address. Public. |
-| `POST /v1/pq/binding` | Body: the binding (at most 16 KiB, unknown fields refused). 200 with the view above; 400 malformed; 401 key not the address's or bad secp256k1 signature; 409 a different binding is live. No request headers. |
+| `POST /v1/pq/binding` | Body: the binding (at most 16 KiB, unknown fields refused). 200 with the view above; 400 malformed; 401 key not the address's or bad secp256k1 signature; 409 a different binding is live. Headers `X-Yamale-*` with purpose `pq-claim` over subject `<address>.<digest>` (owner's decision 2026-12-12, after the Task 4 review): 401 also for missing or bad headers, 403 when the signer is not the binding's address. |
 | `POST /v1/pq/binding/{address}/activate` | Body `{"digest": "<64 lower-case hex>"}`, headers `X-Yamale-*` with purpose `pq-activate` over subject `<address>.<digest>`. 200 (now or already active); 401 bad signature; 403 signer is not the address; 404 nothing live; 409 another binding is live. |
 | Storage | `<dir>/pqbinding/<address>.json` = `{"binding", "state", "claimed_at", "expires_at", "activated_at"}`. |
 | Apps reach it | `/api/accounts/v1/pq/binding…` (nginx `yamale-account.conf`, both gate server blocks). |
-| Request signature purpose | `pq-activate` (added to `TraceabilityPurpose`). |
+| Request signature purposes | `pq-activate` and `pq-claim` (added to `TraceabilityPurpose`). |
 | Vault box | v1: 124 chars (93 bytes). v2: 1,576 chars (1,181 bytes, first byte 0x02). The API's PUT body limit rises from 64 KiB to 256 KiB. |
 | Browser pins | `localStorage["yamale.pq.pins"]` = `{"<address>": "<binding digest>"}`. |
 | `StoredAccount.pqBackup` | The binding digest whose seed both account services hold. |
@@ -64,6 +64,7 @@
 10. **An unreadable binding.** When a colleague's binding cannot be read (API error), nothing is sealed to that colleague that round, rather than a version 1 box; the spec covers only none and pending (version 1).
 11. **The accounts page's password screens.** A password change runs the first open before the change, so the new holdings already carry the seed and no second code is needed; a reset runs it after, and the banner asks for one more code.
 12. **No unpin.** After an operator clears a binding, colleagues' browsers that pinned the old key keep refusing to seal to that account until the `yamale.pq.pins` entry is removed by hand. The spec names no way back; the plan adds none.
+13. **A claim is a signed request (owner's decision, 2026-12-12, after the Task 4 review).** The spec said a claim "needs no request headers". A binding is public and its signatures never change, so anyone could re-post a copy to renew a pending claim forever, or revive it after it lapsed, leaving the owner with 409 until an operator cleared it. Every claim and renewal now also carries `X-Yamale-*` headers, purpose `pq-claim` over `<address>.<digest>`: 401 when missing or bad, 403 when another account signs. Done in Task 4 (commit fe99a88); Task 6's `claimBinding` takes the secret and the chain id to sign it.
 
 ## File structure
 
@@ -76,7 +77,7 @@
 | `testdata/vectors/pq-account.json` | Create (generated) | Shared vectors |
 | `clients/sdk/src/accountsecret.ts` | Create | Secret versions, signing key, seed |
 | `clients/sdk/src/jewel.ts` | Modify | `signArbitrary`, `compressedPublicKey` take either version |
-| `clients/sdk/src/traceabilityauth.ts` | Modify | Purpose `pq-activate` |
+| `clients/sdk/src/traceabilityauth.ts` | Modify | Purposes `pq-activate`, `pq-claim` |
 | `clients/sdk/src/catalogues.ts` | Modify | `pq.*` strings in five locales |
 | `clients/wallet/src/account/{deposit.ts,enrol.ts}` | Modify | cosmjs calls take the signing key |
 | `clients/shared/account/device.ts` | Modify | New accounts are version 2; `sealedVersion`; `pqBackup` |
@@ -2374,10 +2375,10 @@ Split from the wiring (Task 7) because this part has its own test cycle and the 
 
 **Interfaces:**
 - Consumes: Tasks 1 and 2 (`signBinding`, `bindingMatchesSeed`, `bindingDigest`, `newPqSeed`, `parseSecret`, `secretV2`, `signingKey`, `sealedVersion`, `resealAccount(privateKey, password, store?)`, `updateAccount(patch, store?)`, `readAccount(store?)`, `resealBiometrics`, `backUpSecret`); `signin.ts` `startSignIn(services, email, password, lang?, fetch?): Promise<Started>`; `enrol.ts` `servicesAvailable(services, fetch?): Promise<boolean>`; `traceabilityauth.ts` `signedHeaders(privateKey, purpose, chainId, subject, issued?)`; `people.ts` `ACCOUNTS_API`.
-- Produces (`pqclient.ts`): `type BindingRead = { state: 'none' } | { state: 'pending' | 'active'; binding: Binding; expiresAt: number } | { state: 'unreachable'; detail: string }`; `type ClaimResult = 'ok' | 'conflict' | 'refused' | 'unreachable'`; `type ActivateResult = 'ok' | 'gone' | 'conflict' | 'unreachable'`; `readBinding(address: string, fetchImpl?): Promise<BindingRead>`; `claimBinding(b: Binding, fetchImpl?): Promise<ClaimResult>`; `activateBinding(secret: Uint8Array, b: Binding, chainId: string, fetchImpl?): Promise<ActivateResult>`.
+- Produces (`pqclient.ts`): `type BindingRead = { state: 'none' } | { state: 'pending' | 'active'; binding: Binding; expiresAt: number } | { state: 'unreachable'; detail: string }`; `type ClaimResult = 'ok' | 'conflict' | 'refused' | 'unreachable'`; `type ActivateResult = 'ok' | 'gone' | 'conflict' | 'unreachable'`; `readBinding(address: string, fetchImpl?): Promise<BindingRead>`; `claimBinding(secret: Uint8Array, b: Binding, chainId: string, fetchImpl?): Promise<ClaimResult>` (signed, purpose `pq-claim`, owner's decision 2026-12-12); `activateBinding(secret: Uint8Array, b: Binding, chainId: string, fetchImpl?): Promise<ActivateResult>`.
 - Produces (`pqfirstopen.ts`): `type PqOutcome = 'ready' | 'elsewhere' | 'waiting' | 'later' | 'backup' | 'backup-waiting'`; `interface FirstOpenInput { address; secret; sealed: 1 | 2 | null; enrolled: boolean; backedUp?: string; fresh?: boolean }`; `interface FirstOpenDeps { read; claim; activate; keep?; servicesUp; newSeed }`; `interface FirstOpenResult { outcome: PqOutcome; secret: Uint8Array; binding?: Binding }`; `firstOpen(input, deps): Promise<FirstOpenResult>`; `activate(deps: Pick<FirstOpenDeps, 'activate'>, secret, binding): Promise<FirstOpenResult>`.
 - Produces (`pqstate.ts`): `interface PqContext { services: Services; chainId: string; lang?: string; fetchImpl?: typeof fetch; store?: KeyStore }`; `interface PqState { outcome: PqOutcome | null; backup?: 'busy' | 'code' | 'failed' }`; `pqState(): PqState`; `subscribePq(listener: () => void): () => void`; `forgetPq(): void`; `startFirstOpen(secret: Uint8Array, password: string, ctx: PqContext, opts?: { fresh?: boolean }): Promise<Uint8Array>` (the same array when nothing changed, else a new one; never zeroes its input); `lookOnly(secret, ctx): Promise<void>`; `backedUpElsewhere(secret): Promise<void>`; `staleHere(ctx): Promise<boolean>`; `requestBackupCode(): Promise<Started>`; `finishBackup(proof): Promise<PqOutcome | 'code'>`.
-- Produces (`traceabilityauth.ts`): `TraceabilityPurpose` gains `'pq-activate'`.
+- Produces (`traceabilityauth.ts`): `TraceabilityPurpose` gains `'pq-activate'` and `'pq-claim'`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -2413,7 +2414,7 @@ function fakeApi() {
       const r = rec.get(a);
       return live(r) ? { state: r!.state, binding: r!.binding, expiresAt: r!.expiresAt } : { state: 'none' };
     },
-    async claim(b: Binding) {
+    async claim(_secret: Uint8Array, b: Binding) {
       if (!up) return 'unreachable' as const;
       const r = rec.get(b.address);
       if (!live(r)) { rec.set(b.address, { binding: b, state: 'pending', expiresAt: now + 7 * DAY }); return 'ok' as const; }
@@ -2438,7 +2439,7 @@ function copy(api: ReturnType<typeof fakeApi>, seedByte: number, opts: { passwor
   let seeds = 0;
   const deps: FirstOpenDeps = {
     read: (a) => api.read(a),
-    claim: (b) => api.claim(b),
+    claim: (s, b) => api.claim(s, b),
     activate: (s, b) => api.activate(s, b),
     ...(opts.password === false ? {} : { keep: async (s: Uint8Array) => { kept.push(s.slice()); } }),
     servicesUp: async () => opts.servicesUp ?? true,
@@ -2614,6 +2615,8 @@ function world() {
         binding.state = 'active';
         return json({});
       }
+      // A claim is a signed request (pq-claim), as the API requires since the Task 4 review.
+      if (!(init?.headers as Record<string, string> | undefined)?.['X-Yamale-Signature']) return json({ error: 'unsigned' }, 401);
       const b = JSON.parse(String(init!.body)) as Binding;
       if (binding && bindingDigest(binding.b) !== bindingDigest(b)) return json({ error: 'taken' }, 409);
       binding = binding ?? { b, state: 'pending' };
@@ -2710,7 +2713,7 @@ Edit 1. Replace:
 with:
 
 ```ts
-| 'request-update' | 'pq-activate';
+| 'request-update' | 'pq-activate' | 'pq-claim';
 ```
 
 Create `clients/shared/account/pqclient.ts`:
@@ -2722,7 +2725,7 @@ Create `clients/shared/account/pqclient.ts`:
  * accounts API's other routes are.
  *
  *   GET  /v1/pq/binding/<address>           public: the binding, its state, its expiry; 404 for none
- *   POST /v1/pq/binding                     claim a pending binding; it carries its own signatures
+ *   POST /v1/pq/binding                     claim a pending binding, signed (purpose pq-claim) over "<address>.<binding digest>"
  *   POST /v1/pq/binding/<address>/activate  signed (purpose pq-activate) over "<address>.<binding digest>"
  *
  * See tools/traceabilityapi/pqbinding.go and section 3 of
@@ -2757,9 +2760,21 @@ export async function readBinding(address: string, fetchImpl: typeof fetch = fet
   }
 }
 
-export async function claimBinding(b: Binding, fetchImpl: typeof fetch = fetch): Promise<ClaimResult> {
+/**
+ * Claim (or renew) a pending binding. The claim is a signed request too
+ * (purpose pq-claim over "<address>.<binding digest>"), so a copy of a public
+ * binding cannot renew or revive a claim (owner's decision, 2026-12-12).
+ */
+export async function claimBinding(secret: Uint8Array, b: Binding, chainId: string,
+  fetchImpl: typeof fetch = fetch): Promise<ClaimResult> {
+  const digest = bindingDigest(b);
+  if (!digest) return 'refused';
   try {
-    const res = await fetchImpl(PATH, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+    const res = await fetchImpl(PATH, {
+      method: 'POST',
+      headers: { ...signedHeaders(signingKey(secret), 'pq-claim', chainId, `${b.address}.${digest}`), 'Content-Type': 'application/json' },
+      body: JSON.stringify(b),
+    });
     if (res.ok) return 'ok';
     if (res.status === 409) return 'conflict';
     return res.status === 0 || res.status === 429 || res.status >= 500 ? 'unreachable' : 'refused';
@@ -2849,7 +2864,7 @@ export interface FirstOpenInput {
 
 export interface FirstOpenDeps {
   read(address: string): Promise<BindingRead>;
-  claim(b: Binding): Promise<ClaimResult>;
+  claim(secret: Uint8Array, b: Binding): Promise<ClaimResult>;
   activate(secret: Uint8Array, b: Binding): Promise<ActivateResult>;
   /** Seal this app's copy again with this secret. Absent when the account was opened without its password. */
   keep?: (secret: Uint8Array) => Promise<void>;
@@ -2886,7 +2901,7 @@ export async function firstOpen(input: FirstOpenInput, deps: FirstOpenDeps): Pro
   if (look.state === 'pending') {
     if (!mine(look.binding, secret)) return { outcome: 'waiting', secret };
     // This copy's own earlier claim: claiming it again renews it.
-    const renewed = await deps.claim(signBinding(parsed.key, parsed.seed!));
+    const renewed = await deps.claim(secret, signBinding(parsed.key, parsed.seed!));
     if (renewed === 'conflict') return lost(input, deps);
     if (renewed !== 'ok') return { outcome: 'later', secret };
     if (input.sealed !== 2) {
@@ -2903,7 +2918,7 @@ export async function firstOpen(input: FirstOpenInput, deps: FirstOpenDeps): Pro
   const next = made ? secretV2(parsed.key, deps.newSeed()) : secret;
   const p = parseSecret(next);
   const binding = signBinding(p.key, p.seed!);
-  const claimed = await deps.claim(binding);
+  const claimed = await deps.claim(next, binding);
   if (claimed === 'conflict') {
     if (made) { next.fill(0); return { outcome: 'elsewhere', secret }; }
     return lost(input, deps);
@@ -3008,7 +3023,7 @@ function deps(ctx: PqContext, address: string, password: string | null): FirstOp
   const f = ctx.fetchImpl ?? fetch;
   return {
     read: (a) => readBinding(a, f),
-    claim: (b) => claimBinding(b, f),
+    claim: (s, b) => claimBinding(s, b, ctx.chainId, f),
     activate: (s, b) => activateBinding(s, b, ctx.chainId, f),
     ...(password === null ? {} : {
       keep: async (s: Uint8Array) => {

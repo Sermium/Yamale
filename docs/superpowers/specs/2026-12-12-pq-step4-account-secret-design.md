@@ -120,8 +120,17 @@ Endpoints:
 
 - `GET /pq/binding/<address>` is public. It returns the binding, its state and
   its expiry, or 404.
-- `POST /pq/binding` claims a pending binding. The body is the binding, which
-  carries its own signatures, so it needs no request headers.
+- `POST /pq/binding` claims a pending binding, or renews one. The body is the
+  binding. The request is signed too (`X-Yamale-*` headers, purpose `pq-claim`
+  over `<address>.<binding digest>`).
+  - **Changed 2026-12-12, after the Task 4 review:** this was first written as
+    needing no request headers.
+  - A binding is public and its signatures never change. Anyone could then
+    re-post a copy to renew a pending claim forever, or revive it after it
+    lapsed, and the owner would get 409 until an operator cleared it.
+  - A missing or bad request signature is refused with 401, and another
+    account's request with 403.
+  - Routes are under `/v1/`, as every route of that API is.
 - `POST /pq/binding/<address>/activate` makes a pending binding active. It is
   signed with the account's request signature (`X-Yamale-*` headers, purpose
   `pq-activate`).
