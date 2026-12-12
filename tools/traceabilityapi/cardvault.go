@@ -240,8 +240,11 @@ func (s *server) handleVaultRead(w http.ResponseWriter, r *http.Request) {
 // stored one replaces the entry (the card was issued anew, and the old boxes
 // open a card that no longer works); the same key adds boxes for members who
 // had none, and never overwrites one, so a member cannot spoil a colleague's.
-// One exception: a member replaces its own version 1 box with a version 2
-// one, once its post-quantum binding is active (pqbinding.go).
+// One exception: the signer may replace its own version 1 box with a version 2
+// one. The server checks only that the new box is in the version 2 format
+// (vaultBoxVersion): it never opens a box and does not consult the signer's
+// post-quantum binding (pqbinding.go). The apps seal version 2 boxes only once
+// a binding is active, but nothing here enforces that.
 func (s *server) handleVaultPut(w http.ResponseWriter, r *http.Request) {
 	jewel := r.PathValue("jewel")
 	if n, err := strconv.ParseUint(jewel, 10, 64); err != nil || n == 0 || strconv.FormatUint(n, 10) != jewel {

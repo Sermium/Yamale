@@ -6,17 +6,26 @@
 # loses the account's key too, and there is nothing to rotate to. When an
 # operator has established out of band that a binding must go, this moves its
 # file aside and records who asked and why. Nothing is deleted. The account's
-# next first open then claims a new binding.
+# next first open then claims a binding again.
 #
 #   ssh -t yamale-us sudo /opt/yamale/bin/pq-binding-clear yml1... lost both devices before the backup
 #
-# Colleagues' browsers that pinned the old key refuse to seal to the account
-# until their pin is cleared (clients/traceability/src/card/vaultpq.ts).
+# A clear does NOT rotate the seed. Any version 2 copy of the account that
+# still holds the old seed (a device, the services' holdings, a reset copy)
+# claims the very same binding again at its next open. Only a copy without a
+# seed makes a new one.
+#
+# Nothing clears the browsers' pins yet (localStorage "yamale.pq.pins",
+# clients/traceability/src/card/vaultpq.ts). A colleague's browser that pinned
+# the old key shows a cleared-then-rebound account as withdrawn and refuses to
+# seal to it until that entry is removed by hand.
 set -euo pipefail
 [ $# -ge 2 ] || { echo "usage: pq-binding-clear <address> <reason…>" >&2; exit 2; }
 ADDR=$1
 shift
 REASON=$*
+# One log line per clear, whatever the reason contained.
+REASON=${REASON//[$'\r\n']/ }
 DIR=${PQ_BINDING_DIR:-/var/lib/yamale-traceability/pqbinding}
 [[ $ADDR =~ ^yml1[02-9ac-hj-np-z]{38,58}$ ]] || { echo "not a yml address: $ADDR" >&2; exit 2; }
 F="$DIR/$ADDR.json"

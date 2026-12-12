@@ -297,7 +297,11 @@ The technical detail stays behind a disclosure.
    version 1 boxes still pass.
 2. **The custodian**, only if its size checks needed widening for the version 2
    reset copy. The recovery service on the Pi gets the same build when it
-   returns.
+   returns, **before** that service is started or its route exposed again:
+   the old build refuses an 81-byte reset copy, so every enrolled account's
+   back-up would stop half-way, its holdings split between the services (the
+   new holdings at both, but the reset copy version 2 at the custodian and the
+   old version 1 one at recovery), and a reset could not open the account.
 3. **The accounts page, then Pay and Jewels.**
    - First add `expires epoch` for Pay's and Jewels' `index.html`, as the
      accounts page already has. An old bundle still cached in a browser would
