@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { secretV2 } from '../../sdk/src/accountsecret.ts';
 import { bindingDigest, bindingMatchesSeed, type Binding } from '../../sdk/src/pqbinding.ts';
 import { adoptKey, readAccount, resealAccount, sealedVersion, unlockAccount, updateAccount, type KeyStore } from './device.ts';
-import { backedUpElsewhere, finishBackup, forgetPq, heldSecret, pqState, requestBackupCode, staleHere, startFirstOpen, type PqContext } from './pqstate.ts';
+import { backedUpElsewhere, backupPending, finishBackup, forgetPq, heldSecret, lookOnly, pqState, requestBackupCode, staleHere, startFirstOpen, type PqContext } from './pqstate.ts';
 
 const PASSWORD = 'the long password';
 const key = () => new Uint8Array(32).fill(7);
@@ -158,4 +158,38 @@ test('a held version 2 secret becomes its version 1 key once the outcome says it
   assert.deepEqual(demoted, key(), 'the 32-byte version 1 key');
   assert.ok(held.every((b) => b === 0), 'the old one is zeroed');
   assert.equal(heldSecret(demoted), demoted, 'a version 1 secret is left alone');
+});
+
+test('a look-only open never shows the back-up step: an enrolled account whose own claim is pending gives no backup outcome', async () => {
+  forgetPq();
+  const w = world();
+  await adoptKey(key(), 'a@b.c', PASSWORD, w.ctx.store);
+  updateAccount({ protection: 'enrolled' }, w.ctx.store);
+  const held = await startFirstOpen(key(), PASSWORD, w.ctx); // claims, keeps, waits for the second step
+  assert.equal(pqState().outcome, 'backup');
+  assert.ok(backupPending());
+  forgetPq(); // the app locks; a biometric open follows with the stored version 2 copy
+  assert.equal(backupPending(), false);
+  await lookOnly(held, w.ctx);
+  assert.notEqual(pqState().outcome, 'backup');
+  assert.equal(backupPending(), false, 'nothing for requestBackupCode to continue');
+  const asked = await requestBackupCode();
+  assert.ok(!asked.ok);
+});
+
+test('a first open that finishes after forgetPq keeps no password, no secret and publishes nothing', async () => {
+  forgetPq();
+  const w = world();
+  await adoptKey(key(), 'a@b.c', PASSWORD, w.ctx.store);
+  updateAccount({ protection: 'enrolled' }, w.ctx.store);
+  const running = startFirstOpen(key(), PASSWORD, w.ctx);
+  forgetPq(); // locked while it runs
+  const out = await running;
+  assert.equal(backupPending(), false, 'no pending back-up holds the password');
+  assert.equal(pqState().outcome, null, 'no banner after the lock');
+  assert.equal(out.length, 32, 'the caller gets back what it passed');
+  const looking = lookOnly(key(), w.ctx);
+  forgetPq();
+  await looking;
+  assert.equal(pqState().outcome, null);
 });

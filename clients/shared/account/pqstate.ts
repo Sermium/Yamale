@@ -35,6 +35,8 @@ export interface PqState {
 
 let state: PqState = { outcome: null };
 const listeners = new Set<() => void>();
+/** Bumped by forgetPq: an open that began before it must not publish or keep anything. */
+let generation = 0;
 let pending: { secret: Uint8Array; password: string; email: string; binding: Binding; ctx: PqContext } | null = null;
 
 function set(next: PqState): void {
@@ -43,6 +45,9 @@ function set(next: PqState): void {
 }
 
 export function pqState(): PqState { return state; }
+
+/** Whether a back-up is really waiting for its second step here (only a password open leaves one). */
+export function backupPending(): boolean { return pending !== null; }
 
 export function subscribePq(listener: () => void): () => void {
   listeners.add(listener);
@@ -69,6 +74,7 @@ export function heldSecret(held: Uint8Array): Uint8Array {
 
 /** Drop the password and the secret held for a back-up; the next open starts again. */
 export function forgetPq(): void {
+  generation++;
   pending?.secret.fill(0);
   pending = null;
   set({ outcome: null });
@@ -102,11 +108,17 @@ export async function startFirstOpen(secret: Uint8Array, password: string, ctx: 
   opts: { fresh?: boolean } = {}): Promise<Uint8Array> {
   const account = readAccount(ctx.store);
   if (!account) return secret;
+  const gen = generation;
   try {
     const out = await firstOpen({
       address: account.address, secret, sealed: sealedVersion(account), enrolled: account.protection === 'enrolled',
       backedUp: account.pqBackup, fresh: opts.fresh,
     }, deps(ctx, account.address, password));
+    if (gen !== generation) {
+      // Locked while this ran: keep no password and no secret, say nothing.
+      if (out.secret !== secret) out.secret.fill(0);
+      return secret;
+    }
     pending?.secret.fill(0);
     pending = out.binding && (out.outcome === 'backup' || out.outcome === 'backup-waiting')
       ? { secret: out.secret.slice(), password, email: account.email, binding: out.binding, ctx }
@@ -114,7 +126,7 @@ export async function startFirstOpen(secret: Uint8Array, password: string, ctx: 
     set({ outcome: out.outcome });
     return out.secret;
   } catch {
-    set({ outcome: 'later' });
+    if (gen === generation) set({ outcome: 'later' });
     return secret;
   }
 }
@@ -123,12 +135,15 @@ export async function startFirstOpen(secret: Uint8Array, password: string, ctx: 
 export async function lookOnly(secret: Uint8Array, ctx: PqContext): Promise<void> {
   const account = readAccount(ctx.store);
   if (!account) return;
+  const gen = generation;
   try {
     const out = await firstOpen({ address: account.address, secret, sealed: sealedVersion(account),
       enrolled: account.protection === 'enrolled', backedUp: account.pqBackup }, deps(ctx, account.address, null));
-    set({ outcome: out.outcome });
+    if (gen !== generation) { if (out.secret !== secret) out.secret.fill(0); return; }
+    // Nothing is held to back up after a look: the next password open asks for the code.
+    set({ outcome: out.outcome === 'backup' ? 'later' : out.outcome });
   } catch {
-    set({ outcome: 'later' });
+    if (gen === generation) set({ outcome: 'later' });
   }
 }
 

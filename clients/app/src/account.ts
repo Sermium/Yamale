@@ -166,6 +166,9 @@ async function fromKey(privateKey: Uint8Array, profile: Profile): Promise<Signer
   // secp256k1 key alone, and holds nothing else.
   const key = signingKey(privateKey).slice();
   const wallet = await DirectSecp256k1Wallet.fromKey(key, 'yml');
+  // The caller's secret is no longer needed here: the first open and the
+  // reset copy took their own copies synchronously above.
+  privateKey.fill(0);
   return new Signer(profile, wallet, key);
 }
 

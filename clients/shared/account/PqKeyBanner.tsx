@@ -10,7 +10,7 @@
 import { useState, useSyncExternalStore, type FormEvent } from 'react';
 import { t } from '@yamale/chain';
 
-import { finishBackup, pqState, requestBackupCode, subscribePq } from './pqstate.ts';
+import { backupPending, finishBackup, pqState, requestBackupCode, subscribePq } from './pqstate.ts';
 import type { Started } from './signin.ts';
 
 export function PqKeyBanner({ className, buttonClass, fieldClass, onSignInWithYamale }: {
@@ -25,6 +25,8 @@ export function PqKeyBanner({ className, buttonClass, fieldClass, onSignInWithYa
   const [error, setError] = useState('');
 
   if (state.outcome === null || state.outcome === 'ready' || state.outcome === 'later') return null;
+  // The code form only where a back-up is really held (a password open); a look never has one.
+  if (state.outcome === 'backup' && !backupPending()) return null;
 
   const detail = (key: string) => (
     <details className="pqbanner__detail">
