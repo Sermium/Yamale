@@ -1,0 +1,172 @@
+/**
+ * The first open as an app runs it (pqfirstopen.ts): the real effects, and the
+ * one piece of state every screen reads, so the banner (PqKeyBanner.tsx) can
+ * say where the account stands and finish the back-up.
+ *
+ * While a back-up waits for the second step, the password and a copy of the
+ * secret are held here, in memory only, and dropped when it is done, when the
+ * app locks (forgetPq), or when the tab closes.
+ */
+
+import { servicesAvailable, type Services } from '../../wallet/src/account/enrol.ts';
+import { bindingDigest, newPqSeed, type Binding } from '../../sdk/src/pqbinding.ts';
+import { resealBiometrics } from './biometric.ts';
+import { readAccount, resealAccount, sealedVersion, updateAccount, type KeyStore } from './device.ts';
+import { activateBinding, claimBinding, readBinding } from './pqclient.ts';
+import { activate, firstOpen, type FirstOpenDeps, type PqOutcome } from './pqfirstopen.ts';
+import { backUpSecret } from './reset.ts';
+import { startSignIn, type Started } from './signin.ts';
+
+export interface PqContext {
+  services: Services;
+  chainId: string;
+  lang?: string;
+  fetchImpl?: typeof fetch;
+  store?: KeyStore;
+}
+
+export interface PqState {
+  /** null until an open has looked. */
+  outcome: PqOutcome | null;
+  /** The back-up is running or its code was refused: shown by the banner. */
+  backup?: 'busy' | 'code' | 'failed';
+}
+
+let state: PqState = { outcome: null };
+const listeners = new Set<() => void>();
+let pending: { secret: Uint8Array; password: string; email: string; binding: Binding; ctx: PqContext } | null = null;
+
+function set(next: PqState): void {
+  state = next;
+  for (const l of listeners) l();
+}
+
+export function pqState(): PqState { return state; }
+
+export function subscribePq(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+/** Drop the password and the secret held for a back-up; the next open starts again. */
+export function forgetPq(): void {
+  pending?.secret.fill(0);
+  pending = null;
+  set({ outcome: null });
+}
+
+function deps(ctx: PqContext, address: string, password: string | null): FirstOpenDeps {
+  const f = ctx.fetchImpl ?? fetch;
+  return {
+    read: (a) => readBinding(a, f),
+    claim: (s, b) => claimBinding(s, b, ctx.chainId, f),
+    activate: (s, b) => activateBinding(s, b, ctx.chainId, f),
+    ...(password === null ? {} : {
+      keep: async (s: Uint8Array) => {
+        await resealAccount(s, password, ctx.store);
+        await resealBiometrics(address, s).catch(() => undefined);
+      },
+    }),
+    servicesUp: () => servicesAvailable(ctx.services, f),
+    newSeed: newPqSeed,
+  };
+}
+
+/**
+ * The full first open, with the password just proven. Returns the secret the
+ * app should hold from now on: the very array passed in when nothing changed,
+ * otherwise a new one (upgraded to version 2, or back to version 1), and then
+ * the caller swaps it in and zeroes its old one. Never throws, so an app's
+ * sign-in never fails on it.
+ */
+export async function startFirstOpen(secret: Uint8Array, password: string, ctx: PqContext,
+  opts: { fresh?: boolean } = {}): Promise<Uint8Array> {
+  const account = readAccount(ctx.store);
+  if (!account) return secret;
+  try {
+    const out = await firstOpen({
+      address: account.address, secret, sealed: sealedVersion(account), enrolled: account.protection === 'enrolled',
+      backedUp: account.pqBackup, fresh: opts.fresh,
+    }, deps(ctx, account.address, password));
+    pending?.secret.fill(0);
+    pending = out.binding && (out.outcome === 'backup' || out.outcome === 'backup-waiting')
+      ? { secret: out.secret.slice(), password, email: account.email, binding: out.binding, ctx }
+      : null;
+    set({ outcome: out.outcome });
+    return out.secret;
+  } catch {
+    set({ outcome: 'later' });
+    return secret;
+  }
+}
+
+/** Opened without the password (biometrics, a hand-off): only look, so the banner can still say "set up elsewhere". */
+export async function lookOnly(secret: Uint8Array, ctx: PqContext): Promise<void> {
+  const account = readAccount(ctx.store);
+  if (!account) return;
+  try {
+    const out = await firstOpen({ address: account.address, secret, sealed: sealedVersion(account),
+      enrolled: account.protection === 'enrolled', backedUp: account.pqBackup }, deps(ctx, account.address, null));
+    set({ outcome: out.outcome });
+  } catch {
+    set({ outcome: 'later' });
+  }
+}
+
+/**
+ * The caller has just left this very secret with both services itself (a
+ * password change does: tools/custodian /v1/password and a reset copy), so the
+ * back-up is done: record it and activate.
+ */
+export async function backedUpElsewhere(secret: Uint8Array): Promise<void> {
+  if (!pending || pending.secret.length !== secret.length || !pending.secret.every((b, i) => b === secret[i])) return;
+  const p = pending;
+  const digest = bindingDigest(p.binding);
+  if (digest) updateAccount({ pqBackup: digest }, p.ctx.store);
+  const done = await activate({ activate: (s, b) => activateBinding(s, b, p.ctx.chainId, p.ctx.fetchImpl ?? fetch) }, p.secret, p.binding);
+  if (done.outcome === 'ready' || done.outcome === 'elsewhere') { p.secret.fill(0); pending = null; }
+  set({ outcome: done.outcome });
+}
+
+/**
+ * Whether this page's copy of the account is older than the account: sealed
+ * as version 1 while a binding is active. Read without the password, for the
+ * accounts page, which hands its copy on to the apps.
+ */
+export async function staleHere(ctx: PqContext): Promise<boolean> {
+  const account = readAccount(ctx.store);
+  if (!account || sealedVersion(account) !== 1) return false;
+  return (await readBinding(account.address, ctx.fetchImpl ?? fetch)).state === 'active';
+}
+
+/** Ask the custodian for the second step of the back-up (it emails a code when that is the factor). */
+export async function requestBackupCode(): Promise<Started> {
+  if (!pending) return { ok: false, reason: 'refused', detail: 'nothing is waiting to be backed up' };
+  const p = pending;
+  if (!(await servicesAvailable(p.ctx.services, p.ctx.fetchImpl ?? fetch))) {
+    set({ outcome: 'backup-waiting' });
+    return { ok: false, reason: 'unavailable', detail: 'the account services cannot be reached' };
+  }
+  set({ outcome: 'backup' });
+  return startSignIn(p.ctx.services, p.email, p.password, p.ctx.lang ?? '', p.ctx.fetchImpl ?? fetch);
+}
+
+/** Steps 4 and 5, with the second step's answer. */
+export async function finishBackup(proof: { factor: string; answer: string; nonce?: string; issued?: number }): Promise<PqOutcome | 'code'> {
+  if (!pending) return state.outcome ?? 'later';
+  const p = pending;
+  set({ outcome: 'backup', backup: 'busy' });
+  const f = p.ctx.fetchImpl ?? fetch;
+  const backed = await backUpSecret(p.ctx.services, p.email, p.secret, p.password, proof, p.ctx.lang ?? '', f);
+  if (!backed.ok) {
+    const code = backed.status === 401 || backed.status === 403;
+    set({ outcome: code ? 'backup' : 'backup-waiting', backup: code ? 'code' : 'failed' });
+    return code ? 'code' : 'backup-waiting';
+  }
+  const digest = bindingDigest(p.binding);
+  if (digest) updateAccount({ pqBackup: digest }, p.ctx.store);
+  const done = await activate({ activate: (s, b) => activateBinding(s, b, p.ctx.chainId, f) }, p.secret, p.binding);
+  if (done.outcome === 'ready' || done.outcome === 'elsewhere') { p.secret.fill(0); pending = null; }
+  set({ outcome: done.outcome });
+  return done.outcome;
+}
