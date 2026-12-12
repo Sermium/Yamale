@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
@@ -44,6 +45,29 @@ func box(fill byte) string {
 // boxV2 is a well-formed version 2 box: 0x02 and 1180 bytes the server never opens.
 func boxV2(fill byte) string {
 	return base64.StdEncoding.EncodeToString(append([]byte{2}, []byte(strings.Repeat(string(rune(fill)), 1180))...))
+}
+
+// The version 2 box the TypeScript SDK seals (clients/sdk/src/pqaccount.test.ts
+// writes testdata/vectors/pq-account.json) is a version 2 box here, and stops
+// being one when a byte is dropped or its version byte changes.
+func TestTheSDKVaultBoxVectorsAreVersion2Here(t *testing.T) {
+	raw, err := os.ReadFile("../../testdata/vectors/pq-account.json")
+	require.NoError(t, err)
+	var file struct {
+		VaultBoxV2 []struct {
+			Box string `json:"box"`
+		} `json:"vault_box_v2"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &file))
+	require.NotEmpty(t, file.VaultBoxV2)
+	for _, v := range file.VaultBoxV2 {
+		require.Equal(t, 2, vaultBoxVersion(v.Box))
+		b, err := base64.StdEncoding.DecodeString(v.Box)
+		require.NoError(t, err)
+		require.Equal(t, 0, vaultBoxVersion(base64.StdEncoding.EncodeToString(b[:len(b)-1])))
+		b[0] = 3
+		require.Equal(t, 0, vaultBoxVersion(base64.StdEncoding.EncodeToString(b)))
+	}
 }
 
 const cardA = "02" + "11111111111111111111111111111111" + "11111111111111111111111111111111"
