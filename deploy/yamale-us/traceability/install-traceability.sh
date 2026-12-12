@@ -5,7 +5,7 @@
 #   --api  the yamale-traceability user, /opt/yamale/bin/yamale-traceabilityapi, a keyring
 #          holding the fee sponsor key and nothing else (/opt/yamale/traceability),
 #          the operator token, yamale-traceability.service (127.0.0.1:8095), a
-#          nightly backup timer, and the jewel-admit wrapper with its scripts.
+#          nightly backup timer, the jewel-admit wrapper with its scripts, and pq-binding-clear.
 #   --app  the static app, into /srv/traceability (served by the gate on :8082).
 # With neither flag it does both, the API first.
 #
@@ -55,13 +55,13 @@ if [ $DO_APP = 1 ]; then
 fi
 if [ $DO_API = 1 ]; then
   GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o "$T/yamale-traceabilityapi" ./tools/traceabilityapi
-  for sc in scripts/devnet/jewel-lib.sh scripts/devnet/traceability-admit.sh deploy/yamale-us/traceability/jewel-admit; do
+  for sc in scripts/devnet/jewel-lib.sh scripts/devnet/traceability-admit.sh deploy/yamale-us/traceability/jewel-admit deploy/yamale-us/traceability/pq-binding-clear; do
     if [ "$(LC_ALL=C tr -dc '\r' < "$sc" | wc -c)" -ne 0 ]; then
       echo "refusing: $sc contains a CR byte (CRLF line endings); a script with CRLF cannot run on the host" >&2
       exit 1
     fi
   done
-  cp scripts/devnet/jewel-lib.sh scripts/devnet/traceability-admit.sh deploy/yamale-us/traceability/jewel-admit "$T/"
+  cp scripts/devnet/jewel-lib.sh scripts/devnet/traceability-admit.sh deploy/yamale-us/traceability/jewel-admit deploy/yamale-us/traceability/pq-binding-clear "$T/"
 fi
 
 tar czf - -C "$T" . | ssh "$HOST" "API=$DO_API;APP=$DO_APP;"'set -euo pipefail
@@ -76,7 +76,7 @@ MIN=100000000
 if [ "$API" = 1 ]; then
   id yamale-traceability >/dev/null 2>&1 || sudo useradd --system --home-dir $H --no-create-home --shell /usr/sbin/nologin yamale-traceability
   sudo install -o root -g root -m 755 "$S/yamale-traceabilityapi" /opt/yamale/bin/yamale-traceabilityapi
-  sudo install -o root -g root -m 755 "$S/jewel-admit" "$S/jewel-lib.sh" "$S/traceability-admit.sh" /opt/yamale/bin/
+  sudo install -o root -g root -m 755 "$S/jewel-admit" "$S/jewel-lib.sh" "$S/traceability-admit.sh" "$S/pq-binding-clear" /opt/yamale/bin/
   sudo install -d -o yamale-traceability -g yamale-traceability -m 700 $H $H/keyring-test
   sudo install -d -o yamale-traceability -g yamale-traceability -m 750 /var/lib/yamale-traceability
   sudo install -d -o root -g root -m 700 /var/backups/yamale-traceability

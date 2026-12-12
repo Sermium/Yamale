@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# pq-binding-clear <address> <reason…>: the operator clears an account's post-quantum binding.
+#
+# An active binding is never replaced through the API (tools/traceabilityapi
+# pqbinding.go): the seed travels inside the account, so a person who loses it
+# loses the account's key too, and there is nothing to rotate to. When an
+# operator has established out of band that a binding must go, this moves its
+# file aside and records who asked and why. Nothing is deleted. The account's
+# next first open then claims a new binding.
+#
+#   ssh -t yamale-us sudo /opt/yamale/bin/pq-binding-clear yml1... lost both devices before the backup
+#
+# Colleagues' browsers that pinned the old key refuse to seal to the account
+# until their pin is cleared (clients/traceability/src/card/vaultpq.ts).
+set -euo pipefail
+[ $# -ge 2 ] || { echo "usage: pq-binding-clear <address> <reason…>" >&2; exit 2; }
+ADDR=$1
+shift
+REASON=$*
+DIR=${PQ_BINDING_DIR:-/var/lib/yamale-traceability/pqbinding}
+[[ $ADDR =~ ^yml1[02-9ac-hj-np-z]{38,58}$ ]] || { echo "not a yml address: $ADDR" >&2; exit 2; }
+F="$DIR/$ADDR.json"
+[ -f "$F" ] || { echo "no binding is recorded for $ADDR" >&2; exit 1; }
+STAMP=$(date -u +%Y%m%d%H%M)
+[ ! -e "$F.cleared-$STAMP" ] || { echo "$F.cleared-$STAMP exists; wait a minute and run it again" >&2; exit 1; }
+mv "$F" "$F.cleared-$STAMP"
+printf '%s %s cleared by %s: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$ADDR" "${SUDO_USER:-$(id -un)}" "$REASON" >> "$DIR/cleared.log"
+if [ "$(id -u)" = 0 ]; then
+  chown yamale-traceability:yamale-traceability "$DIR/cleared.log"
+  chmod 600 "$DIR/cleared.log"
+fi
+echo "cleared: $ADDR (kept as $F.cleared-$STAMP)"

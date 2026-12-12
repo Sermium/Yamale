@@ -229,6 +229,32 @@ step 4" are kept as the record of what was approved, and are not built.
 
 - **The card vault moves here from step 3:** its KEM key will come from the new post-quantum account secret, not from the secp256k1 account key.
 
+**Part one built (plan `docs/superpowers/plans/2026-12-12-pq-step4-account-secret.md`, spec `docs/superpowers/specs/2026-12-12-pq-step4-account-secret-design.md`). Not deployed.**
+
+- The account secret version 2 (`0x02 || key || seed`, 65 bytes) is in
+  `clients/sdk/src/accountsecret.ts`; every format that carries an account
+  reads both versions, and new accounts are made with their seed.
+- The seed gives an X-Wing and an ML-DSA-65 key by HKDF
+  (`clients/sdk/src/pqbinding.ts`). The binding of the address to both is
+  signed with secp256k1 and ML-DSA-65 and kept by the traceability API at
+  `/v1/pq/binding` (`tools/traceabilityapi/pqbinding.go`): pending for seven
+  days, then active for good. A claim is itself a signed request (purpose
+  `pq-claim` over `<address>.<digest>`: 401 unsigned, 403 another account), so
+  nobody can renew or revive someone else's pending claim. Vectors:
+  `testdata/vectors/pq-account.json`.
+- The first open (`clients/shared/account/pqfirstopen.ts`) gives an existing
+  account its seed: first open wins, and an enrolled account backs the seed up
+  with its second step before the binding becomes active. The custodian's
+  `/v1/password` notice now says the password or the account backup was updated.
+- The card vault is on version 2 boxes (X-Wing, 1,181 bytes) for every member
+  whose active binding verifies, with keys pinned per browser; the API lets a
+  member replace only its own version 1 box.
+- An active binding is cleared only by the operator, with
+  `pq-binding-clear` (the file is moved aside, never deleted, and who asked and
+  why is logged).
+- Deploy: the API first, then the custodian (its reset copy check was widened),
+  then the accounts page, then Pay and Jewels.
+
 Signatures cannot be harvested, so they are not urgent. They become urgent the
 moment a large quantum computer exists, and the chain's are the hardest part:
 
