@@ -122,6 +122,47 @@ func TestADifferentClaimWaitsForTheFirstToLapse(t *testing.T) {
 	require.Equal(t, second.digest(), v.Binding.digest())
 }
 
+// A copy that can never finish its back-up (its password was changed
+// elsewhere) must not hold the address for ever: a binding is pending for at
+// most 30 days from its first claim, renewals included, and after that the
+// same binding is refused while any other can be claimed.
+func TestAPendingClaimEndsThirtyDaysAfterItWasFirstMade(t *testing.T) {
+	s := testServer(t)
+	advance := movingClock(s)
+	k := testKey("pq-stale-copy")
+	stale, other := testBinding(t, k, 1), testBinding(t, k, 2)
+	limit := testNow.Add(30 * 24 * time.Hour).Unix()
+
+	require.Equal(t, http.StatusOK, claimPq(t, s, k, stale))
+	for range 3 { // renewed every six days
+		advance(6 * 24 * time.Hour)
+		require.Equal(t, http.StatusOK, claimPq(t, s, k, stale))
+	}
+	// Lapsed for a while, then claimed again: the first claim still counts.
+	advance(10 * 24 * time.Hour) // day 28
+	code, _ := readPq(t, s, stale.Address)
+	require.Equal(t, http.StatusNotFound, code)
+	require.Equal(t, http.StatusOK, claimPq(t, s, k, stale))
+	_, v := readPq(t, s, stale.Address)
+	require.Equal(t, limit, v.ExpiresAt, "a renewal never reaches past day 30")
+
+	advance(2*24*time.Hour + time.Second) // day 30
+	code, _ = readPq(t, s, stale.Address)
+	require.Equal(t, http.StatusNotFound, code)
+	require.Equal(t, http.StatusConflict, claimPq(t, s, k, stale), "the same keys cannot start again")
+	require.Equal(t, http.StatusNotFound, activatePq(t, s, k, stale.Address, stale.digest()))
+
+	require.Equal(t, http.StatusOK, claimPq(t, s, k, other))
+	_, v = readPq(t, s, other.Address)
+	require.Equal(t, other.digest(), v.Binding.digest())
+	require.Equal(t, s.now().Add(7*24*time.Hour).Unix(), v.ExpiresAt)
+
+	// Activated in time, a binding is active for good as before.
+	require.Equal(t, http.StatusOK, activatePq(t, s, k, other.Address, other.digest()))
+	advance(60 * 24 * time.Hour)
+	require.Equal(t, http.StatusOK, claimPq(t, s, k, other))
+}
+
 func TestOnlyTheAddressClaimsAndActivates(t *testing.T) {
 	s := testServer(t)
 	k, other := testKey("pq-owner"), testKey("pq-stranger")

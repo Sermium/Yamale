@@ -159,15 +159,29 @@ A binding that fails is treated as absent, and the browser says so.
 
 - **pending.** Claimed, but the seed is not yet safe everywhere the account is
   backed up. It expires 7 days after it was claimed. A claim of the identical
-  binding renews the expiry. Nothing is sealed to a pending binding.
+  binding renews the expiry, but never past 30 days from the binding's first
+  claim, and a lapsed binding claimed again keeps its first claim's date.
+  After those 30 days the identical binding is refused (409) while any other
+  can be claimed. Nothing is sealed to a pending binding.
+  - **Changed 2026-12-12, after the final review (owner's decision):** a copy
+    whose password was changed on another device can never finish its back-up
+    (the services refuse its password), yet it opened locally and renewed its
+    claim on every open, so the device with the new password waited for as
+    long as the stale copy kept opening. The limit ends each such claim: on the
+    409 the stale copy discards its seed (section 4, `lost`), and the address
+    is free for the next copy that opens.
+  - A copy whose back-up only waits (the Pi's recovery service is off) can
+    reach the limit too. It then discards a seed that was never backed up and
+    claims a new one at its next open, which loses nothing.
 - **active.** Permanent. Colleagues seal to it.
 
 The server's rules:
 
 | The address has | A claim of the same binding | A claim of a different binding | Activate |
 | --- | --- | --- | --- |
-| nothing, or an expired pending | stored as pending | stored as pending | 404 |
-| a live pending | expiry renewed | **409**, the other seed won | becomes active |
+| nothing, or an expired pending within its 30 days | stored as pending (an expired one keeps its first claim's date) | stored as pending | 404 |
+| a live pending | expiry renewed, never past 30 days from the first claim | **409**, the other seed won | becomes active |
+| an expired pending, 30 days after its first claim | **409**, claim new keys | stored as pending | 404 |
 | an active binding | 200, no change | **409** | 200, no change |
 
 An active binding is never replaced through the API. The seed travels inside

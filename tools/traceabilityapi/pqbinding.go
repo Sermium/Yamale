@@ -51,8 +51,12 @@ const (
 	pqMLDSAKeyBytes       = 1952
 	pqMLDSASignatureBytes = 3309
 	pqPendingFor          = 7 * 24 * time.Hour
-	pqStatePending        = "pending"
-	pqStateActive         = "active"
+	// pqPendingAtMost bounds a pending binding, renewals included, from its
+	// first claim. A copy that can never finish its back-up (its password was
+	// changed elsewhere) would otherwise hold the address for ever.
+	pqPendingAtMost = 30 * 24 * time.Hour
+	pqStatePending  = "pending"
+	pqStateActive   = "active"
 )
 
 var pqDigestPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -120,6 +124,12 @@ type pqRecord struct {
 // as if nothing were bound.
 func (r pqRecord) live(now time.Time) bool {
 	return r.State == pqStateActive || (r.State == pqStatePending && now.Unix() < r.ExpiresAt)
+}
+
+// pendingUntil is seven days from now, but never past 30 days from the
+// binding's first claim.
+func pendingUntil(rec pqRecord, now time.Time) int64 {
+	return min(now.Add(pqPendingFor).Unix(), rec.ClaimedAt+int64(pqPendingAtMost/time.Second))
 }
 
 func (s *server) pqPath(address string) string {
@@ -220,14 +230,23 @@ func (s *server) handlePqClaim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.now()
+	same := rec.State != "" && rec.Binding.digest() == b.digest()
 	switch {
+	case !live && same && rec.State == pqStatePending:
+		// The same keys again after a lapse: the first claim still counts.
+		if now.Unix() >= rec.ClaimedAt+int64(pqPendingAtMost/time.Second) {
+			refuse(w, http.StatusConflict, "these post-quantum keys were pending for 30 days without being activated; claim new ones")
+			return
+		}
+		rec.ExpiresAt = pendingUntil(rec, now)
 	case !live:
-		rec = pqRecord{Binding: b, State: pqStatePending, ClaimedAt: now.Unix(), ExpiresAt: now.Add(pqPendingFor).Unix()}
-	case rec.Binding.digest() != b.digest():
+		rec = pqRecord{Binding: b, State: pqStatePending, ClaimedAt: now.Unix()}
+		rec.ExpiresAt = pendingUntil(rec, now)
+	case !same:
 		refuse(w, http.StatusConflict, "other post-quantum keys are already bound to this address")
 		return
 	case rec.State == pqStatePending:
-		rec.ExpiresAt = now.Add(pqPendingFor).Unix()
+		rec.ExpiresAt = pendingUntil(rec, now)
 	default:
 		writeJSON(w, http.StatusOK, viewOf(rec))
 		return
