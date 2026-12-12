@@ -37,7 +37,8 @@ export function AtelierJewel() {
   useEffect(() => {
     if (!shopId || !needsCard || !session.unlocked || !session.address) return;
     let live = true;
-    syncVault(session.withKey, session.address, shopId, [id]).then((r) => { if (live && r.ok) setFetched((n) => n + 1); });
+    syncVault(session.withKey, session.address, shopId, [id], new Set(), { withSecret: session.withKey })
+      .then((r) => { if (live && r.ok) setFetched((n) => n + 1); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shopId, needsCard, id, session.unlocked, session.address]);

@@ -24,6 +24,8 @@ import { hkdf } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 
 import { addressOfPublicKey, compressedPublicKey, toHex } from '../../../sdk/src/jewel.ts';
+import { signingKey } from '../../../sdk/src/accountsecret.ts';
+import { vaultBoxVersion } from '../../../sdk/src/vaultbox.ts';
 
 export interface VaultMember { address: string; key: string }
 export interface VaultEntry { card_key: string; box?: string; holders: string[] }
@@ -83,7 +85,7 @@ export function openCard(box: string, accountKey: Uint8Array, jewelId: string, m
   if (!raw || raw.length !== 93) return null;
   try {
     const epk = raw.slice(0, 33);
-    const shared = secp256k1.getSharedSecret(accountKey, epk, true).slice(1);
+    const shared = secp256k1.getSharedSecret(signingKey(accountKey), epk, true).slice(1);
     const key = hkdf(sha256, shared, epk, info(jewelId, me), 32);
     return chacha20poly1305(key, raw.slice(33, 45), epk).decrypt(raw.slice(45));
   } catch {
@@ -114,9 +116,16 @@ export function reconcile(read: VaultRead, jewelIds: string[], kept: (id: string
   return out;
 }
 
-/** The boxes to upload: for each card known here, one per member who lacks it and whose key checks out. */
+/**
+ * The boxes to upload: for each card known here, one per member who lacks it
+ * and whose key checks out. `seal` returns null for a member nothing is to be
+ * sealed to this round (vaultpq.ts). With `upgrade`, this member's own box,
+ * still version 1, is replaced by a version 2 one: the only box the server
+ * lets a member replace (tools/traceabilityapi/cardvault.go).
+ */
 export function plan(read: VaultRead, cards: Map<string, Uint8Array>,
-  seal: (secret: Uint8Array, key: Uint8Array, jewelId: string, recipient: string) => string): VaultUpload[] {
+  seal: (secret: Uint8Array, key: Uint8Array, jewelId: string, recipient: string) => string | null,
+  upgrade?: { me: string; seal: (secret: Uint8Array, jewelId: string) => string }): VaultUpload[] {
   const members = read.members.flatMap((m) => {
     const key = memberKey(m);
     return key ? [{ address: m.address, key }] : [];
@@ -129,7 +138,12 @@ export function plan(read: VaultRead, cards: Map<string, Uint8Array>,
     const holders = new Set(entry && entry.card_key === card_key ? entry.holders : []);
     const boxes: Record<string, string> = {};
     for (const m of members) {
-      if (!holders.has(m.address)) boxes[m.address] = seal(secret, m.key, jewelId, m.address);
+      if (holders.has(m.address)) continue;
+      const box = seal(secret, m.key, jewelId, m.address);
+      if (box !== null) boxes[m.address] = box;
+    }
+    if (upgrade && holders.has(upgrade.me) && entry?.box && vaultBoxVersion(entry.box) === 1) {
+      boxes[upgrade.me] = upgrade.seal(secret, jewelId);
     }
     // Sent when a member lacks the card, or when the vault does not yet record
     // this card key at all (it then replaces whatever it held for the piece).

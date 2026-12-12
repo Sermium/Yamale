@@ -22,6 +22,7 @@ import { CardSheet, OwnershipCard, PrintCards } from './PrintCards.tsx';
 import { CardImageButtons } from './CardImageButtons.tsx';
 import { readProfile } from '../api.ts';
 import { syncVault, type VaultSync } from './vaultSync.ts';
+import { PqVaultNotes } from '../../../shared/account/PqKeyBanner.tsx';
 
 interface Shop { name: string; jewelerId: string; business: string }
 interface Piece { jewelId: string; title: string | null; inscription: string }
@@ -80,7 +81,8 @@ export function KeptCardsPage() {
     if (!shop || !session.unlocked || !session.address || !withCard) return;
     let live = true;
     setVault('running');
-    syncVault(session.withKey, session.address, shop.jewelerId, withCard.split(',')).then((r) => { if (live) setVault(r); });
+    syncVault(session.withKey, session.address, shop.jewelerId, withCard.split(','), new Set(), { withSecret: session.withKey })
+      .then((r) => { if (live) setVault(r); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shop?.jewelerId, withCard, session.unlocked, session.address]);
@@ -113,6 +115,7 @@ export function KeptCardsPage() {
           <p className="note" role="status">{t('traceability.cardVaultReceived', { n: vault.received })}</p>
         )}
         {vault && vault !== 'running' && !vault.ok && <p className="note note--warn" role="alert">{t('traceability.cardVaultFailed')}</p>}
+        {vault && vault !== 'running' && vault.ok && <PqVaultNotes notes={vault.notes} className="note note--warn" />}
         {all.length === 0 && <p className="hint">{t('traceability.noStock')}</p>}
         {making ? (
           <UnlockGate>
