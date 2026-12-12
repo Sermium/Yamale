@@ -72,6 +72,7 @@ type server struct {
 	draftMonthly int
 	catMu        sync.Mutex
 	vaultMu      sync.Mutex // the card vault files
+	pqMu         sync.Mutex // the post-quantum bindings (pqbinding.go)
 	keys         KeyReader  // nil: members are known only by their own requests
 	importing    map[string]bool
 	usageMu      sync.Mutex
@@ -228,6 +229,9 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /v1/catalogue", s.handleCatalogue)
 	mux.HandleFunc("GET /v1/cardvault", s.handleVaultRead)
 	mux.HandleFunc("PUT /v1/cardvault/{jewel}", s.handleVaultPut)
+	mux.HandleFunc("GET /v1/pq/binding/{address}", s.handlePqRead)
+	mux.HandleFunc("POST /v1/pq/binding", s.handlePqClaim)
+	mux.HandleFunc("POST /v1/pq/binding/{address}/activate", s.handlePqActivate)
 	mux.HandleFunc("PUT /v1/catalogue/designs/{id}", s.handleDesignSave)
 	mux.HandleFunc("POST /v1/catalogue/designs/{id}/confirm", s.handleDesignConfirm)
 	mux.HandleFunc("GET /v1/catalogue/designs/{id}/images/{n}", s.handleDesignImage)
