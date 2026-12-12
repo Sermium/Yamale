@@ -16,10 +16,15 @@ import {
   requestResetCode, startReset, type Failure, type PendingReset,
 } from '../../shared/account/reset.ts';
 import { startSignIn } from '../../shared/account/signin.ts';
+import { backedUpElsewhere, startFirstOpen, type PqContext } from '../../shared/account/pqstate.ts';
 import type { Services } from '../../wallet/src/account/enrol.ts';
 import { PasswordField } from '../../shared/account/PasswordField.tsx';
 
 const lang = () => document.documentElement.lang || 'en';
+/** The chain the accounts API signs for, as in every app. */
+const CHAIN_ID = 'yamale-devnet-2';
+/** The first open of post-quantum step 4 (shared/account/pqstate.ts) runs with this. */
+export const pqContext = (services: Services): PqContext => ({ services, chainId: CHAIN_ID, lang: lang() });
 const when = (ms: number) => new Date(ms).toLocaleString(lang(), { dateStyle: 'full', timeStyle: 'short' });
 const digits = (s: string) => s.replace(/\D/g, '').slice(0, 12);
 
@@ -103,8 +108,12 @@ export function ForgotPassword({ services, onDone, onBack }: {
       account = await adoptKey(claimed.key, pending.email, password);
     }
     account = updateAccount({ protection: 'enrolled', resetCopy: true });
+    // The first open with the new password. A version 1 secret claimed here
+    // is upgraded, and its back-up asks for one more code (the banner).
+    const secret = await startFirstOpen(claimed.key, password, pqContext(services));
+    if (secret !== claimed.key) claimed.key.fill(0);
     setBusy(false); setPassword(''); setAgain('');
-    onDone(account, claimed.key);
+    onDone(readAccount() ?? account, secret);
   }
 
   // Waiting out the notice period.
@@ -228,11 +237,16 @@ export function ChangePassword({ services, account }: { services: Services; acco
     setBusy(true); setError('');
     let key: Uint8Array;
     try { key = await unlockAccount(account, current); } catch { setBusy(false); setError(t('accounts.fail.wrong')); return; }
-    const out = await changePassword(services, account.email, key, current, password, { ...step, answer: answer.trim() }, lang());
-    if (!out.ok) { key.fill(0); setBusy(false); setError(why(out)); return; }
-    await resealAccount(key, password);
+    // The first open before the change, so the new holdings and reset copy
+    // carry the post-quantum seed and its back-up needs no second code.
+    const secret = await startFirstOpen(key, current, pqContext(services));
+    if (secret !== key) key.fill(0);
+    const out = await changePassword(services, account.email, secret, current, password, { ...step, answer: answer.trim() }, lang());
+    if (!out.ok) { secret.fill(0); setBusy(false); setError(why(out)); return; }
+    await resealAccount(secret, password);
     updateAccount({ resetCopy: true });
-    key.fill(0);
+    await backedUpElsewhere(secret);
+    secret.fill(0);
     setBusy(false); setDone(true); setStep(null); setCurrent(''); setPassword(''); setAgain(''); setAnswer('');
   }
 

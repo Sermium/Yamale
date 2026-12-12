@@ -23,12 +23,17 @@ import { takeHandoffKey } from '../../../shared/account/handoff.ts';
 import { addressOfPublicKey, compressedPublicKey } from '../../../sdk/src/jewel.ts';
 import { isCodeRefusal } from '../../../shared/account/signin.ts';
 import { depositResetCopy } from '../../../shared/account/reset.ts';
+import { forgetPq, heldSecret, lookOnly, startFirstOpen, subscribePq, type PqContext } from '../../../shared/account/pqstate.ts';
+import { signingKey } from '../../../sdk/src/accountsecret.ts';
 
 /** The sponsor's current message list version (traceabilityapi ownerList). */
 export const SPONSOR_LIST = 4;
 import { sessionAccountState } from './sessionState.ts';
 
 const IDLE_MS = 10 * 60 * 1000;
+
+/** The first open of post-quantum step 4 (shared/account/pqstate.ts) runs with this. */
+const pqContext = (): PqContext => ({ services: SERVICES, chainId: CHAIN_ID, lang: document.documentElement.lang || 'en' });
 
 export interface Session {
   account: StoredAccount | null;
@@ -37,13 +42,18 @@ export interface Session {
   sponsor: string | null;
   create(email: string, password: string): Promise<void>;
   unlock(password: string): Promise<void>;
-  /** Open the account with its key, from biometrics; false when it is not this account's key. */
+  /** Open the account with its secret, from biometrics; false when it is not this account's. */
   unlockWithKey(key: Uint8Array): boolean;
   lock(): void;
   forget(): void;
   /** Re-reads the account from this device's storage, locked. For an account written by another route after mount. */
   refresh(): void;
   adopt(privateKey: Uint8Array, email: string, password: string): Promise<void>;
+  /**
+   * The open account secret, version 1 or 2 (sdk/src/accountsecret.ts).
+   * Everything that signs takes its signing key itself; the card vault also
+   * reads the post-quantum seed from it.
+   */
   withKey<T>(use: (key: Uint8Array) => T): T;
   submit(messages: EncodeObject[], granter: string | null): Promise<SubmitResult>;
   submitAsOwner(messages: EncodeObject[]): Promise<SubmitResult>;
@@ -85,6 +95,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     window.clearTimeout(timer.current);
     key.current?.fill(0);
     key.current = null;
+    forgetPq();
     setUnlocked(false);
   }, []);
 
@@ -110,26 +121,57 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     key.current?.fill(0); key.current = k; setUnlocked(true); touch(); leaveResetCopy(k);
   }, [touch, leaveResetCopy]);
 
+  // A held version 2 secret whose seed lost (outcome 'elsewhere') is replaced
+  // by its 32-byte key at once: the stored copy is version 1 or soon will be,
+  // and nothing may be handed off, resealed or enrolled with the dead seed.
+  // withKey and ensureSponsored read through the same guard, so a read between
+  // the outcome and the subscriber cannot see the old one.
+  const held = useCallback((): Uint8Array | null => {
+    if (key.current) key.current = heldSecret(key.current);
+    return key.current;
+  }, []);
+  useEffect(() => subscribePq(() => { held(); }), [held]);
+
+  // The first open, in the background, with the password just proven. The
+  // account may come back as version 2 (or, having lost a race, as version 1):
+  // the new secret replaces the one held, and the copy on this device was
+  // already sealed again by pqstate.
+  const firstOpen = useCallback((opened: Uint8Array, password: string, fresh = false) => {
+    void startFirstOpen(opened, password, pqContext(), { fresh }).then((next) => {
+      if (next !== opened) {
+        if (key.current === opened) { key.current = next; opened.fill(0); } else next.fill(0);
+      }
+      held();
+      setAccount(readAccount());
+    });
+  }, [held]);
+
   // An account handed over by accounts.yamaletech.com right after signing in
   // there brings its open key: it opens at once, in memory only.
   useEffect(() => {
     const handed = takeHandoffKey();
     if (!handed) return;
     const here = readAccount();
-    if (here && here.address === handed.account.address) { setAccount(here); hold(handed.key); } else handed.key.fill(0);
+    if (here && here.address === handed.account.address) {
+      setAccount(here);
+      hold(handed.key);
+      void lookOnly(handed.key, pqContext());
+    } else handed.key.fill(0);
   }, [hold]);
 
   const withKey = useCallback(<T,>(use: (k: Uint8Array) => T): T => {
-    if (!key.current) throw new Error('locked');
+    const k = held();
+    if (!k) throw new Error('locked');
     touch();
-    return use(key.current);
-  }, [touch]);
+    return use(k);
+  }, [touch, held]);
 
   const ensureSponsored = useCallback(async () => {
     const current = readAccount();
-    if (!current || !key.current) return 'refused' as const;
+    const k = held();
+    if (!current || !k) return 'refused' as const;
     if (current.sponsored && (current.sponsorList ?? 1) >= SPONSOR_LIST) return 'sponsored' as const;
-    const out = await requestSponsorship(key.current, current.address, CHAIN_ID);
+    const out = await requestSponsorship(k, current.address, CHAIN_ID);
     if (out.ok) {
       setAccount(updateAccount({ sponsored: true, sponsorList: SPONSOR_LIST }));
       sponsorRef.current = out.granter;
@@ -141,15 +183,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const protect = useCallback(async (password: string, emailCode?: EmailCode) => {
     const current = readAccount();
-    if (!current || !key.current) throw new Error('locked');
+    if (!current || !held()) throw new Error('locked');
     // The password sealed into the service copies must be the one that opens
     // this key; a typo would seal them under a password nobody set.
     (await unlockAccount(current, password)).fill(0);
     if (!(await servicesAvailable(SERVICES))) return 'unavailable' as const;
-    if (!key.current) throw new Error('locked');
+    const k = held();
+    if (!k) throw new Error('locked');
     let done;
     try {
-      done = await enrol(key.current, current.email, password, SERVICES, fetch, emailCode);
+      done = await enrol(k, current.email, password, SERVICES, fetch, emailCode);
     } catch (err) {
       if (isCodeRefusal(err)) return 'code' as const;
       throw err;
@@ -159,12 +202,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     rememberEnrolment({ address: done.address, email: current.email, holding: done.deviceHolding,
       enrolledAt: new Date().toISOString() });
     setAccount(updateAccount({ protection: 'enrolled' }));
-    if (key.current) leaveResetCopy(key.current);
+    const after = held();
+    if (after) leaveResetCopy(after);
     return 'enrolled' as const;
-  }, [leaveResetCopy]);
+  }, [leaveResetCopy, held]);
 
   const submitWith = useCallback(async (messages: EncodeObject[], granter: string | null) => {
-    const wallet = await withKey((k) => DirectSecp256k1Wallet.fromKey(k, 'yml'));
+    const wallet = await withKey((k) => DirectSecp256k1Wallet.fromKey(signingKey(k).slice(), 'yml'));
     const signer = new ChainSigner(wallet, {
       rpcUrl: RPC_ENDPOINT, chainId: CHAIN_ID, gasPrice: GAS_PRICE, ...(granter ? { feeGranter: granter } : {}),
     });
@@ -192,15 +236,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const made = await createAccount(email, password);
       setAccount(made.account);
       hold(made.privateKey);
+      firstOpen(made.privateKey, password, true);
     },
     unlockWithKey(k) {
       if (!account || addressOfPublicKey(compressedPublicKey(k)) !== account.address) { k.fill(0); return false; }
       hold(k);
+      void lookOnly(k, pqContext());
       return true;
     },
     async unlock(password) {
       if (!account) throw new Error('no account on this device');
-      hold(await unlockAccount(account, password));
+      const opened = await unlockAccount(account, password);
+      hold(opened);
+      firstOpen(opened, password);
       // An account made before saving was part of creation, or whose save
       // failed, is saved now with the password just proven, in the
       // background: the person carries on, and the banner says how it went.
@@ -223,6 +271,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const adopted = await adoptKey(privateKey, email, password);
       setAccount(updateAccount({ protection: 'enrolled', sponsored: adopted.sponsored }));
       hold(privateKey);
+      firstOpen(privateKey, password);
     },
     withKey,
     submit: submitWith,
@@ -230,7 +279,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     ensureSponsored,
     protect,
     saving,
-  }), [account, unlocked, sponsor, hold, lock, withKey, submitWith, submitAsOwner, ensureSponsored, protect, saving]);
+  }), [account, unlocked, sponsor, hold, firstOpen, lock, withKey, submitWith, submitAsOwner, ensureSponsored, protect, saving]);
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

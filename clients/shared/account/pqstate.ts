@@ -9,6 +9,7 @@
  */
 
 import { servicesAvailable, type Services } from '../../wallet/src/account/enrol.ts';
+import { signingKey } from '../../sdk/src/accountsecret.ts';
 import { bindingDigest, newPqSeed, type Binding } from '../../sdk/src/pqbinding.ts';
 import { resealBiometrics } from './biometric.ts';
 import { readAccount, resealAccount, sealedVersion, updateAccount, type KeyStore } from './device.ts';
@@ -46,6 +47,24 @@ export function pqState(): PqState { return state; }
 export function subscribePq(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
+}
+
+/**
+ * The secret an app that holds the whole account secret in memory should hold
+ * now. Once the outcome is 'elsewhere' (or 'waiting', which a version 2
+ * secret reaches only by losing its claim to another copy's pending one) the
+ * seed in a version 2 secret is dead (another copy's seed is the account's,
+ * and the stored copy is or will be version 1): it is replaced by its 32-byte
+ * version 1 key and the old one is zeroed, so nothing is handed off, resealed
+ * or enrolled with the dead seed.
+ * Otherwise the very array passed in comes back. Call it wherever the held
+ * secret is read, and when the state changes (subscribePq).
+ */
+export function heldSecret(held: Uint8Array): Uint8Array {
+  if ((state.outcome !== 'elsewhere' && state.outcome !== 'waiting') || held.length === 32) return held;
+  const v1 = signingKey(held).slice();
+  held.fill(0);
+  return v1;
 }
 
 /** Drop the password and the secret held for a back-up; the next open starts again. */

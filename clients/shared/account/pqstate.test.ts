@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { secretV2 } from '../../sdk/src/accountsecret.ts';
 import { bindingDigest, bindingMatchesSeed, type Binding } from '../../sdk/src/pqbinding.ts';
 import { adoptKey, readAccount, resealAccount, sealedVersion, unlockAccount, updateAccount, type KeyStore } from './device.ts';
-import { backedUpElsewhere, finishBackup, forgetPq, pqState, requestBackupCode, staleHere, startFirstOpen, type PqContext } from './pqstate.ts';
+import { backedUpElsewhere, finishBackup, forgetPq, heldSecret, pqState, requestBackupCode, staleHere, startFirstOpen, type PqContext } from './pqstate.ts';
 
 const PASSWORD = 'the long password';
 const key = () => new Uint8Array(32).fill(7);
@@ -139,4 +139,23 @@ test('a password change whose activation is refused with 409 reseals nothing: th
   assert.equal(pqState().outcome, 'elsewhere');
   assert.deepEqual(await unlockAccount(readAccount(w.ctx.store)!, NEW_PASSWORD), next, 'still sealed under the new password');
   await assert.rejects(unlockAccount(readAccount(w.ctx.store)!, PASSWORD));
+});
+
+test('a held version 2 secret becomes its version 1 key once the outcome says its seed lost, and not before', async () => {
+  forgetPq();
+  const w = world({ activateConflict: true });
+  await adoptKey(key(), 'a@b.c', PASSWORD, w.ctx.store);
+  updateAccount({ protection: 'enrolled' }, w.ctx.store);
+  const held = await startFirstOpen(key(), PASSWORD, w.ctx);
+  assert.equal(held.length, 65);
+  assert.equal(heldSecret(held), held, 'the backup is still to come: the seed is still good');
+  assert.ok((await requestBackupCode()).ok);
+  await finishBackup({ factor: 'totp', answer: '123456' });
+  // This stand-in server keeps showing this copy's own pending claim, so the second look says 'waiting'; the real one shows the winner's.
+  assert.ok(['elsewhere', 'waiting'].includes(pqState().outcome!), String(pqState().outcome));
+  const demoted = heldSecret(held);
+  assert.notEqual(demoted, held);
+  assert.deepEqual(demoted, key(), 'the 32-byte version 1 key');
+  assert.ok(held.every((b) => b === 0), 'the old one is zeroed');
+  assert.equal(heldSecret(demoted), demoted, 'a version 1 secret is left alone');
 });

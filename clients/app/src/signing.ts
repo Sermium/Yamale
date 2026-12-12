@@ -27,6 +27,7 @@
 import { Secp256k1, Secp256k1Signature, Slip10, Slip10Curve, sha256, stringToPath } from '@cosmjs/crypto';
 import { toBech32, fromBech32, toBase64, fromBase64 } from '@cosmjs/encoding';
 import { rawSecp256k1PubkeyToRawAddress } from '@cosmjs/amino';
+import { signingKey } from '../../sdk/src/accountsecret.ts';
 
 const PATH = "m/44'/118'/0'/0/0";
 
@@ -51,7 +52,10 @@ export interface Signed {
  * other Yamale apps have no recovery phrase: their key is held by the account
  * services, sealed and split, and opened here with the password.
  */
-export async function signRequestWithKey(privkey: Uint8Array, payload: string): Promise<Signed> {
+export async function signRequestWithKey(secret: Uint8Array, payload: string): Promise<Signed> {
+  // Pay's session holds the signing key alone; an account secret of either
+  // version is accepted too.
+  const privkey = signingKey(secret);
   const digest = sha256(new TextEncoder().encode(payload));
   const signature = await Secp256k1.createSignature(digest, privkey);
   const { pubkey } = await Secp256k1.makeKeypair(privkey);

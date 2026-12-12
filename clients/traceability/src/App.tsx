@@ -4,6 +4,8 @@ import { completeJewelReassignment, LanguagePicker, t, useLocale, type JewelView
 import { AccountScreen, UnlockGate } from './account/Account.tsx';
 import { MoveIn } from './account/MoveIn.tsx';
 import { SessionProvider, useSession } from './account/session.tsx';
+import { PqKeyBanner } from '../../shared/account/PqKeyBanner.tsx';
+import { canSignInWithYamale, signInWithYamale } from '../../shared/account/handoff.ts';
 import { NamesBridge } from './account/profile.tsx';
 import { ActionStatus, useAction } from './actions/useAction.tsx';
 import { Apply } from './atelier/apply/Apply.tsx';
@@ -129,6 +131,8 @@ export function App() {
           <div className="y-phone__notch" />
           <div className="y-phone__screen" id="main" tabIndex={-1}>
             <OnlyOnThisDevice />
+            <PqKeyBanner className="banner banner--warn devicebanner" buttonClass="btn" fieldClass="field field--code"
+                         onSignInWithYamale={canSignInWithYamale() ? () => signInWithYamale('/account') : undefined} />
             <Routes>
               <Route path="/" element={<Home />} />
               <Route path="/verify" element={<Search />} />

@@ -10,7 +10,7 @@
  * app asks for the password itself before it can use the key.
  */
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { LanguagePicker, t, useLocale } from '@yamale/chain';
 
 import { adoptKey, forgetAccount, readAccount, unlockAccount, updateAccount, type StoredAccount } from '../../shared/account/device.ts';
@@ -21,9 +21,11 @@ import { APPS, readHandoffRequest, returnFrom, sealForApp, type HandoffRequest }
 import { deviceLabel, signIn, startSignIn, type SignInFailure, type Started } from '../../shared/account/signin.ts';
 import type { Services } from '../../wallet/src/account/enrol.ts';
 import { TwoStep } from './TwoStep.tsx';
-import { CancelReset, ChangePassword, ForgotPassword, leaveResetCopy } from './Reset.tsx';
+import { CancelReset, ChangePassword, ForgotPassword, leaveResetCopy, pqContext } from './Reset.tsx';
 import { parseCancelLink, pendingReset } from '../../shared/account/reset.ts';
 import { PasswordField } from '../../shared/account/PasswordField.tsx';
+import { PqKeyBanner } from '../../shared/account/PqKeyBanner.tsx';
+import { forgetPq, heldSecret, staleHere, startFirstOpen, subscribePq } from '../../shared/account/pqstate.ts';
 
 const SERVICES: Services = { custodianUrl: '/api/custodian', recoveryUrl: '/api/recovery' };
 const BASE = import.meta.env.BASE_URL;
@@ -68,11 +70,15 @@ function SignIn({ onDone }: { onDone: (a: StoredAccount, key: Uint8Array) => voi
       return;
     }
     await adoptKey(out.privateKey, email, password);
-    const account = updateAccount({ protection: 'enrolled' });
+    updateAccount({ protection: 'enrolled' });
+    // The first open, here too: this page hands its copy on to the apps, so it
+    // should be the account as it is now (version 2 once it has its seed).
+    const secret = await startFirstOpen(out.privateKey, password, pqContext(SERVICES));
+    if (secret !== out.privateKey) out.privateKey.fill(0);
     setPassword('');
     setBusy(false);
     // Kept in memory for the hand-off that follows, so the app does not ask again.
-    onDone(account, out.privateKey);
+    onDone(readAccount()!, secret);
   }
 
   if (started) {
@@ -111,7 +117,9 @@ function Handoff({ account, request, openKey, onNotMe }: {
     // With biometrics on here, the face or the finger opens the key, and the
     // app opens without asking for the password at all. Declined or failed:
     // the sealed account travels alone and the app asks for the password.
-    let key = openKey;
+    // Through the same guard as the held copy: after 'elsewhere' it is the
+    // 32-byte key, never the dead seed.
+    let key = openKey ? heldSecret(openKey) : null;
     if (!key && biometricsFor(account.address)) key = await unlockWithBiometrics(account.address);
     const back = request.returnUrl.split('#')[0];
     const fragment = sealForApp(account, request.appKey, request.origin, request.state, undefined, key);
@@ -186,10 +194,36 @@ export function App() {
   const [account, setAccount] = useState<StoredAccount | null>(() => readAccount());
   // The key of an account signed in on this page just now, for its hand-off only.
   const [openKey, setOpenKey] = useState<Uint8Array | null>(null);
+  // The secret held for hand-offs. A version 2 secret whose seed lost (the
+  // back-up ended 'elsewhere') is replaced by its 32-byte key and the old one
+  // zeroed, so it is never handed on, resealed or enrolled with the dead seed.
+  // Done outside a state updater, which React may run twice.
+  const openKeyRef = useRef<Uint8Array | null>(null);
+  useEffect(() => {
+    openKeyRef.current = openKey;
+    const settle = () => {
+      const k = openKeyRef.current;
+      if (!k) return;
+      const next = heldSecret(k);
+      if (next !== k) { openKeyRef.current = next; setOpenKey(next); }
+    };
+    settle();
+    return subscribePq(settle);
+  }, [openKey]);
+  // A copy here sealed as version 1 while the account's binding is active is
+  // older than the account: handing it on would give the app the old one.
+  const [stale, setStale] = useState(false);
+  useEffect(() => {
+    if (!account || openKey) { setStale(false); return; }
+    let live = true;
+    void staleHere(pqContext(SERVICES)).then((s) => { if (live) setStale(s); });
+    return () => { live = false; };
+  }, [account, openKey]);
 
   function forget() {
     openKey?.fill(0);
     setOpenKey(null);
+    forgetPq();
     forgetAccount();
     setAccount(null);
   }
@@ -208,6 +242,11 @@ export function App() {
       <SignIn onDone={(a, k) => { setAccount(a); setOpenKey(k); leaveResetCopy(SERVICES, a.email, k); }} />
       <button type="button" className="btn btn--quiet" onClick={() => setForgot(true)}>{t('reset.forgotLink')}</button>
       <p className="hint">{t('accounts.noAccountYet')}</p>
+    </>);
+  } else if (stale) {
+    body = (<>
+      <p className="note note--warn" role="status">{t('pq.staleHere')}</p>
+      <button type="button" className="btn btn--primary" onClick={forget}>{t('pq.signInAgainHere')}</button>
     </>);
   } else if (request) {
     body = <Handoff account={account} request={request} openKey={openKey} onNotMe={forget} />;
@@ -243,6 +282,7 @@ export function App() {
             <h1 className="mast__title">{t('accounts.heading')}</h1>
           </header>
           {back}
+          <PqKeyBanner className="note note--warn" buttonClass="btn" fieldClass="field field--code" />
           {body}
           {back}
         </main>

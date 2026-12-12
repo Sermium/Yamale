@@ -32,6 +32,7 @@ import * as agents from './agents.ts';
 import * as ramp from './ramp.ts';
 import * as ledger from './ledger.ts';
 import { PasswordField } from '../../shared/account/PasswordField.tsx';
+import { PqKeyBanner } from '../../shared/account/PqKeyBanner.tsx';
 import { EmailSend, ReceivePanel } from './EmailTransfer.tsx';
 import { AskUser, IncomingRequests } from './Requests.tsx';
 import { pendingReceive } from './emailTransfer.ts';
@@ -105,6 +106,8 @@ export function App() {
           <>
             <Header profile={signer.profile} onSignOut={() => { signOut(); setSigner(null); }} />
             <main className="screen">
+              <PqKeyBanner className="notice" buttonClass="primary" fieldClass=""
+                           onSignInWithYamale={canSignInWithYamale() ? () => signInWithYamale('/app/') : undefined} />
               <ReceivePanel signer={signer} />
               {previous && <MovePrevious previous={previous} signer={signer} onDone={() => setPrevious(null)} />}
               {screen === 'home' && <Home signer={signer} refresh={topUpDone} topping={topping} />}

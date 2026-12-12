@@ -37,6 +37,8 @@ import {
   type BiometricMode, type EnableOutcome,
 } from '../../shared/account/biometric.ts';
 import { signedHeaders, type TraceabilityPurpose } from '../../sdk/src/traceabilityauth.ts';
+import { signingKey } from '../../sdk/src/accountsecret.ts';
+import { forgetPq, lookOnly, startFirstOpen, type PqContext } from '../../shared/account/pqstate.ts';
 
 /** The account services, reached through this host like every Yamale app. */
 const SERVICES: Services = { custodianUrl: '/api/custodian', recoveryUrl: '/api/recovery' };
@@ -160,8 +162,30 @@ function leaveResetCopy(privateKey: Uint8Array): void {
 
 async function fromKey(privateKey: Uint8Array, profile: Profile): Promise<Signer> {
   leaveResetCopy(privateKey);
-  const wallet = await DirectSecp256k1Wallet.fromKey(privateKey, 'yml');
-  return new Signer(profile, wallet, privateKey);
+  // The account secret of either version: the session signs with its
+  // secp256k1 key alone, and holds nothing else.
+  const key = signingKey(privateKey).slice();
+  const wallet = await DirectSecp256k1Wallet.fromKey(key, 'yml');
+  return new Signer(profile, wallet, key);
+}
+
+/** The first open of post-quantum step 4 (shared/account/pqstate.ts) runs with this. */
+const pq = (): PqContext => ({ services: SERVICES, chainId: CHAIN_ID, lang: lang() });
+
+/**
+ * The first open, in the background, on a copy of the secret: Pay's session
+ * keeps only the signing key, which the first open never changes, so what it
+ * produces lives in the account on this device and at the services.
+ */
+function firstOpen(secret: Uint8Array, password: string, fresh = false): void {
+  const copy = secret.slice();
+  void startFirstOpen(copy, password, pq(), { fresh }).then((next) => { if (next !== copy) next.fill(0); copy.fill(0); });
+}
+
+/** Opened without the password (biometrics, a hand-off): only look. */
+function look(secret: Uint8Array): void {
+  const copy = secret.slice();
+  void lookOnly(copy, pq()).finally(() => copy.fill(0));
 }
 
 function previousOf(legacy: Legacy): Previous {
@@ -213,6 +237,7 @@ export async function signUp(email: string, details: Details, password: string, 
     first_name: details.firstName.trim(), last_name: details.lastName.trim(), birth_date: details.birthDate ?? '',
   }, CHAIN_ID).catch(() => undefined);
   if (details.country) await requestOnboarding(made.privateKey, address, details.country, CHAIN_ID).catch(() => undefined);
+  firstOpen(made.privateKey, password, true);
   return fromKey(made.privateKey, profile);
 }
 
@@ -227,6 +252,7 @@ export async function signIn(email: string, password: string): Promise<SignInSte
   if (local && local.email === canonical) {
     try {
       const key = await unlockAccount(local, password);
+      firstOpen(key, password);
       return { kind: 'done', signer: await fromKey(key, { name: await nameFor(key, local.address, local.email), email: local.email }) };
     } catch (err) {
       if (err instanceof WrongPassword) return { kind: 'failed', reason: 'wrong' };
@@ -252,6 +278,7 @@ export async function signIn(email: string, password: string): Promise<SignInSte
       }
       rememberName(adopted.address, legacy.profile.name);
       dropLegacy(legacy);
+      firstOpen(key, password);
       return { kind: 'done', signer: await fromKey(key, { ...legacy.profile, email: canonical }) };
     }
     key.fill(0);
@@ -285,12 +312,14 @@ export async function finishSignIn(step: Extract<SignInStep, { kind: 'code' }>, 
     await adoptKey(out.privateKey, step.email, step.password);
     updateAccount({ protection: 'enrolled' });
   }
+  firstOpen(out.privateKey, step.password);
   const signer = await fromKey(out.privateKey, { name: await nameFor(out.privateKey, out.address, step.email), email: step.email });
   return { kind: 'done', signer, ...(step.previous ? { previous: step.previous } : {}) };
 }
 
 /** A session for an account handed over by accounts.yamaletech.com with its open key. */
 export async function signerFromHandoff(address: string, email: string, key: Uint8Array): Promise<Signer> {
+  look(key);
   return fromKey(key, { name: await nameFor(key, address, email), email });
 }
 
@@ -302,6 +331,7 @@ export async function biometricUnlock(): Promise<Signer | null> {
   if (!local) return null;
   const key = await unlockWithBiometrics(local.address);
   if (!key) return null;
+  look(key);
   return fromKey(key, { name: await nameFor(key, local.address, local.email), email: local.email });
 }
 
@@ -343,6 +373,7 @@ export function lastEmail(): string | null {
 
 export function signOut(): void {
   // The account stays on this device, sealed: signing in again needs the password.
+  forgetPq();
 }
 
 /**
