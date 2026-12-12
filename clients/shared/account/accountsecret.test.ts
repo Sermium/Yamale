@@ -9,7 +9,7 @@ import { seal } from '../../wallet/src/account/seal.ts';
 import { protect, ROLE_CUSTODIAN, ROLE_RECOVERY } from '../../wallet/src/account/protect.ts';
 import { adoptKey, createAccount, readAccount, resealAccount, sealedVersion, unlockAccount, WrongPassword, type KeyStore, type StoredAccount } from './device.ts';
 import { handoffUrl, readHandoffRequest, receiveHandoff, sealForApp } from './handoff.ts';
-import { backUpSecret, depositResetCopy, keySignedDigest, makeResetCopy, openResetCopy } from './reset.ts';
+import { backUpSecret, changePassword, depositResetCopy, keySignedDigest, makeResetCopy, openResetCopy } from './reset.ts';
 import { signIn } from './signin.ts';
 
 function memory(): KeyStore & { map: Map<string, string> } {
@@ -62,6 +62,17 @@ test('device seal: a new account is version 2, an old one stays version 1, and e
   const kept = await resealAccount(v2(), PASSWORD, old);
   assert.equal(sealedVersion(kept), 2);
   assert.deepEqual(await unlockAccount(kept, PASSWORD), v2());
+});
+
+test('device seal: a reseal whose caller zeroes its array right after calling still stores the secret it was given', async () => {
+  const store = memory();
+  await adoptKey(key(), 'a@b.c', PASSWORD, store);
+  const held = v2();
+  const running = resealAccount(held, PASSWORD, store);
+  held.fill(0); // an app locking while Argon2 runs (Jewels' lock() zeroes the key it holds)
+  const kept = await running;
+  assert.deepEqual(await unlockAccount(kept, PASSWORD), v2(), 'sealed what was passed, not the zeroed array');
+  assert.deepEqual(await unlockAccount(readAccount(store)!, PASSWORD), v2());
 });
 
 test('device seal: a sealed secret of any other shape does not open', async () => {
@@ -124,6 +135,36 @@ test('backing a secret up keeps the current password and sends the second step t
   }
   const failing = (async () => json({ error: 'down' }, 503)) as unknown as typeof fetch;
   assert.equal((await backUpSecret(services, 'a@b.c', v2(), PASSWORD, { factor: 'totp', answer: '1' }, '', failing)).ok, false);
+});
+
+/** Both services take the new password; `refuse` names the reset deposits that fail. */
+function depositsRefused(refuse: string[]) {
+  const sent: string[] = [];
+  const fetchImpl = (async (url: string) => {
+    sent.push(url);
+    return refuse.includes(url) ? json({ error: 'down' }, 503) : json({ address });
+  }) as unknown as typeof fetch;
+  return { sent, fetchImpl };
+}
+
+test('backing a secret up fails when a service does not take the reset copy, though both took the password', async () => {
+  const { sent, fetchImpl } = depositsRefused(['http://recovery/v1/reset/deposit']);
+  const out = await backUpSecret(services, 'a@b.c', v2(), PASSWORD, { factor: 'totp', answer: '123456' }, '', fetchImpl);
+  assert.equal(out.ok, false);
+  assert.equal(!out.ok && out.status, 503);
+  assert.ok(sent.includes('http://custodian/v1/password') && sent.includes('http://recovery/v1/password'));
+});
+
+test('a password change says whether both services took the reset copy', async () => {
+  const proof = { factor: 'totp', answer: '123456' };
+  const all = await changePassword(services, 'a@b.c', v2(), PASSWORD, 'the new long password', proof, '', depositsRefused([]).fetchImpl);
+  assert.ok(all.ok);
+  assert.equal(all.ok && all.resetCopy, true);
+  for (const refused of ['http://custodian/v1/reset/deposit', 'http://recovery/v1/reset/deposit']) {
+    const out = await changePassword(services, 'a@b.c', v2(), PASSWORD, 'the new long password', proof, '', depositsRefused([refused]).fetchImpl);
+    assert.ok(out.ok, 'the password itself was changed');
+    assert.equal(out.ok && out.resetCopy, false, `${refused} refused: the back-up is not done`);
+  }
 });
 
 test('hand-off: the key travels in either version, and anything else is dropped', () => {

@@ -16,7 +16,7 @@ import {
   requestResetCode, startReset, type Failure, type PendingReset,
 } from '../../shared/account/reset.ts';
 import { startSignIn } from '../../shared/account/signin.ts';
-import { backedUpElsewhere, startFirstOpen, type PqContext } from '../../shared/account/pqstate.ts';
+import { backedUpElsewhere, backupPending, forgetPq, startFirstOpen, type PqContext } from '../../shared/account/pqstate.ts';
 import type { Services } from '../../wallet/src/account/enrol.ts';
 import { PasswordField } from '../../shared/account/PasswordField.tsx';
 
@@ -244,8 +244,14 @@ export function ChangePassword({ services, account }: { services: Services; acco
     const out = await changePassword(services, account.email, secret, current, password, { ...step, answer: answer.trim() }, lang());
     if (!out.ok) { secret.fill(0); setBusy(false); setError(why(out)); return; }
     await resealAccount(secret, password);
-    updateAccount({ resetCopy: true });
-    await backedUpElsewhere(secret);
+    updateAccount({ resetCopy: out.resetCopy });
+    // The back-up is done only if both services took the new reset copy: one
+    // that kept an older copy would restore it at a reset, and the seed would
+    // be held nowhere. Otherwise the binding stays pending, and the held
+    // back-up (under the old password) is dropped: the next password open
+    // offers the back-up step again.
+    if (out.resetCopy) await backedUpElsewhere(secret);
+    else if (backupPending()) forgetPq();
     secret.fill(0);
     setBusy(false); setDone(true); setStep(null); setCurrent(''); setPassword(''); setAgain(''); setAnswer('');
   }

@@ -77,13 +77,19 @@ export function openVaultBoxV2(box: string, xwingSeed: Uint8Array, jewelId: stri
   const raw = fromBase64(box);
   if (!raw || raw.length !== VAULT_BOX_V2_BYTES || raw[0] !== BOX_V2 || xwingSeed.length !== XWING_SEED_BYTES) return null;
   const at = 1 + XWING_CIPHERTEXT_BYTES;
+  // The shared secret and the key derived from it are zeroed however this ends.
+  let shared: Uint8Array | null = null;
+  let key: Uint8Array | null = null;
   try {
     const kemCiphertext = raw.slice(1, at);
-    const shared = xwingDecapsulate(kemCiphertext, xwingSeed);
-    const key = hkdf(sha256, shared, undefined, info(jewelId, me, kemCiphertext, xwingPublicKey(xwingSeed)), 32);
+    shared = xwingDecapsulate(kemCiphertext, xwingSeed);
+    key = hkdf(sha256, shared, undefined, info(jewelId, me, kemCiphertext, xwingPublicKey(xwingSeed)), 32);
     shared.fill(0);
     return chacha20poly1305(key, raw.slice(at, at + NONCE), raw.slice(0, 1)).decrypt(raw.slice(at + NONCE));
   } catch {
     return null;
+  } finally {
+    shared?.fill(0);
+    key?.fill(0);
   }
 }

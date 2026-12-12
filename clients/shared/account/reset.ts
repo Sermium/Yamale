@@ -264,14 +264,20 @@ export async function backUpSecret(services: Services, email: string, secret: Ui
   return out;
 }
 
-/** Change a known password, with the second step. */
+/**
+ * Change a known password, with the second step. `resetCopy` says whether
+ * both services took the fresh reset copy: only then is this secret backed up
+ * everywhere (the rule backUpSecret enforces), so only then may the caller
+ * treat the post-quantum back-up as done (pqstate.ts backedUpElsewhere). A
+ * service that kept an older copy would restore it at a reset.
+ */
 export async function changePassword(services: Services, email: string, key: Uint8Array, current: string,
   password: string, proof: { factor: string; answer: string; nonce?: string; issued?: number }, lang = '',
-  fetchImpl: typeof fetch = fetch): Promise<{ ok: true; deviceHolding: Holding } | Failure> {
+  fetchImpl: typeof fetch = fetch): Promise<{ ok: true; deviceHolding: Holding; resetCopy: boolean } | Failure> {
   const out = await replacePassword(services, email, key, password, { current, proof }, lang, fetchImpl);
   if (!out.ok) return out;
-  await depositResetCopy(services, email, key, fetchImpl);
-  return out;
+  const resetCopy = await depositResetCopy(services, email, key, fetchImpl);
+  return { ...out, resetCopy };
 }
 
 /* ---------------------------------------------------------------- watching and stopping */

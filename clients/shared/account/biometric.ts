@@ -197,19 +197,25 @@ export async function unlockWithBiometrics(address: string): Promise<Uint8Array 
  * browser key it already has. A 'prf' copy cannot be without the finger or the
  * face, so biometrics are turned off instead; the person turns them on again
  * from the settings, which seals the version 2 secret.
+ *
+ * As resealAccount (device.ts) does, a copy is taken before anything is
+ * awaited, so a caller zeroing its array meanwhile does not seal zeros.
  */
 export async function resealBiometrics(address: string, secret: Uint8Array): Promise<void> {
   const s = saved();
   if (!s || s.address !== address) return;
   if (s.mode !== 'device') { await disableBiometrics(); return; }
+  const copy = secret.slice();
   try {
     const browserKey = await idbDo<CryptoKey | undefined>('readonly', (st) => st.get(address) as IDBRequest<CryptoKey | undefined>);
     if (!browserKey) { await disableBiometrics(); return; }
     const nonce = random(12);
-    const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, browserKey, secret as Uint8Array<ArrayBuffer>));
+    const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, browserKey, copy as Uint8Array<ArrayBuffer>));
     localStorage.setItem(STORE, JSON.stringify({ ...s, nonce: toBase64Url(nonce), sealed: toBase64Url(sealed) }));
   } catch {
     await disableBiometrics();
+  } finally {
+    copy.fill(0);
   }
 }
 

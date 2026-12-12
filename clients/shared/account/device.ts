@@ -186,17 +186,26 @@ export function sealedVersion(account: StoredAccount): 1 | 2 | null {
 /**
  * Seal the stored account again under a new password, after a reset or a
  * change. Everything else about it stays as it was.
+ *
+ * What is sealed is a copy taken before anything is awaited: the caller's
+ * array may be zeroed while Argon2 runs (an app locking zeroes the key it
+ * holds), and sealing zeros would lock the account out of this device.
  */
 export async function resealAccount(privateKey: Uint8Array, password: string,
   store: KeyStore = browserStore()): Promise<StoredAccount> {
   if (password.length < MIN_PASSWORD) throw new Error(`a password needs at least ${MIN_PASSWORD} characters`);
-  const current = readAccount(store);
-  if (!current || addressOfPublicKey(compressedPublicKey(privateKey)) !== current.address) {
-    throw new Error('this key is not the account on this device');
+  const secret = privateKey.slice();
+  try {
+    const current = readAccount(store);
+    if (!current || addressOfPublicKey(compressedPublicKey(secret)) !== current.address) {
+      throw new Error('this key is not the account on this device');
+    }
+    const next = { ...current, sealed: toWire(await seal(secret, password)) };
+    write(next, store);
+    return next;
+  } finally {
+    secret.fill(0);
   }
-  const next = { ...current, sealed: toWire(await seal(privateKey, password)) };
-  write(next, store);
-  return next;
 }
 
 export function updateAccount(patch: Partial<StoredAccount>, store: KeyStore = browserStore()): StoredAccount {

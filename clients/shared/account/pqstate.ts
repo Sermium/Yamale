@@ -150,18 +150,22 @@ export async function lookOnly(secret: Uint8Array, ctx: PqContext): Promise<void
 /**
  * The caller has just left this very secret with both services itself (a
  * password change does: tools/custodian /v1/password and a reset copy), so the
- * back-up is done: record it and activate.
+ * back-up is done: record it and activate. The caller calls it only when both
+ * services took the reset copy too (reset.ts changePassword's `resetCopy`).
  */
 export async function backedUpElsewhere(secret: Uint8Array): Promise<void> {
   if (!pending || pending.secret.length !== secret.length || !pending.secret.every((b, i) => b === secret[i])) return;
   const p = pending;
+  const gen = generation;
   const digest = bindingDigest(p.binding);
   if (digest) updateAccount({ pqBackup: digest }, p.ctx.store);
   const done = await activate({ activate: (s, b) => activateBinding(s, b, p.ctx.chainId, p.ctx.fetchImpl ?? fetch) }, p.secret, p.binding);
+  // Locked meanwhile: publish nothing and leave whatever is pending now alone.
+  if (gen !== generation) return;
   // On a 409 nothing is resealed here: the caller has just resealed the device
   // copy under the NEW password, while p.password is the old one. The next
   // password open discards the version 2 seed with the right password.
-  if (done.outcome === 'ready' || done.outcome === 'elsewhere') { p.secret.fill(0); pending = null; }
+  if ((done.outcome === 'ready' || done.outcome === 'elsewhere') && pending === p) { p.secret.fill(0); pending = null; }
   set({ outcome: done.outcome });
 }
 
@@ -169,11 +173,11 @@ export async function backedUpElsewhere(secret: Uint8Array): Promise<void> {
  * Activation said another binding is live: this copy's seed lost. Seal the
  * stored copy again as version 1 and look again, as a lost renewal does.
  */
-async function dropSeed(p: NonNullable<typeof pending>): Promise<PqOutcome> {
+async function dropSeed(p: NonNullable<typeof pending>, secret: Uint8Array): Promise<PqOutcome> {
   const account = readAccount(p.ctx.store);
   if (!account) return 'elsewhere';
   try {
-    const out = await lost({ address: account.address, secret: p.secret, sealed: 2, enrolled: account.protection === 'enrolled',
+    const out = await lost({ address: account.address, secret, sealed: 2, enrolled: account.protection === 'enrolled',
       backedUp: account.pqBackup }, deps(p.ctx, account.address, p.password));
     return out.outcome;
   } catch {
@@ -192,35 +196,65 @@ export async function staleHere(ctx: PqContext): Promise<boolean> {
   return (await readBinding(account.address, ctx.fetchImpl ?? fetch)).state === 'active';
 }
 
-/** Ask the custodian for the second step of the back-up (it emails a code when that is the factor). */
+const LOCKED = 'the app was locked meanwhile';
+
+/**
+ * Ask the custodian for the second step of the back-up (it emails a code when
+ * that is the factor). After a lock it asks nothing and publishes nothing.
+ */
 export async function requestBackupCode(): Promise<Started> {
   if (!pending) return { ok: false, reason: 'refused', detail: 'nothing is waiting to be backed up' };
   const p = pending;
-  if (!(await servicesAvailable(p.ctx.services, p.ctx.fetchImpl ?? fetch))) {
+  const gen = generation;
+  const up = await servicesAvailable(p.ctx.services, p.ctx.fetchImpl ?? fetch);
+  if (gen !== generation) return { ok: false, reason: 'refused', detail: LOCKED };
+  if (!up) {
     set({ outcome: 'backup-waiting' });
     return { ok: false, reason: 'unavailable', detail: 'the account services cannot be reached' };
   }
   set({ outcome: 'backup' });
-  return startSignIn(p.ctx.services, p.email, p.password, p.ctx.lang ?? '', p.ctx.fetchImpl ?? fetch);
+  const started = await startSignIn(p.ctx.services, p.email, p.password, p.ctx.lang ?? '', p.ctx.fetchImpl ?? fetch);
+  if (gen !== generation) return { ok: false, reason: 'refused', detail: LOCKED };
+  return started;
 }
 
-/** Steps 4 and 5, with the second step's answer. */
+/**
+ * Steps 4 and 5, with the second step's answer. It works on its own copy of
+ * the held secret (a lock zeroes the held one), and after a lock it publishes
+ * nothing, activates nothing and leaves whatever back-up is held now alone.
+ * It never throws: a failure says the back-up failed, so the banner is never
+ * left busy.
+ */
 export async function finishBackup(proof: { factor: string; answer: string; nonce?: string; issued?: number }): Promise<PqOutcome | 'code'> {
   if (!pending) return state.outcome ?? 'later';
   const p = pending;
-  set({ outcome: 'backup', backup: 'busy' });
-  const f = p.ctx.fetchImpl ?? fetch;
-  const backed = await backUpSecret(p.ctx.services, p.email, p.secret, p.password, proof, p.ctx.lang ?? '', f);
-  if (!backed.ok) {
-    const code = backed.status === 401 || backed.status === 403;
-    set({ outcome: code ? 'backup' : 'backup-waiting', backup: code ? 'code' : 'failed' });
-    return code ? 'code' : 'backup-waiting';
+  const gen = generation;
+  const secret = p.secret.slice();
+  const locked = () => gen !== generation;
+  try {
+    set({ outcome: 'backup', backup: 'busy' });
+    const f = p.ctx.fetchImpl ?? fetch;
+    const backed = await backUpSecret(p.ctx.services, p.email, secret, p.password, proof, p.ctx.lang ?? '', f);
+    if (locked()) return 'later';
+    if (!backed.ok) {
+      const code = backed.status === 401 || backed.status === 403;
+      set({ outcome: code ? 'backup' : 'backup-waiting', backup: code ? 'code' : 'failed' });
+      return code ? 'code' : 'backup-waiting';
+    }
+    const digest = bindingDigest(p.binding);
+    if (digest) updateAccount({ pqBackup: digest }, p.ctx.store);
+    const done = await activate({ activate: (s, b) => activateBinding(s, b, p.ctx.chainId, f) }, secret, p.binding);
+    if (locked()) return 'later';
+    const outcome = done.outcome === 'elsewhere' ? await dropSeed(p, secret) : done.outcome;
+    if (locked()) return 'later';
+    if ((done.outcome === 'ready' || done.outcome === 'elsewhere') && pending === p) { p.secret.fill(0); pending = null; }
+    set({ outcome });
+    return outcome;
+  } catch {
+    if (locked()) return 'later';
+    set({ outcome: 'backup-waiting', backup: 'failed' });
+    return 'backup-waiting';
+  } finally {
+    secret.fill(0);
   }
-  const digest = bindingDigest(p.binding);
-  if (digest) updateAccount({ pqBackup: digest }, p.ctx.store);
-  const done = await activate({ activate: (s, b) => activateBinding(s, b, p.ctx.chainId, f) }, p.secret, p.binding);
-  const outcome = done.outcome === 'elsewhere' ? await dropSeed(p) : done.outcome;
-  if (done.outcome === 'ready' || done.outcome === 'elsewhere') { p.secret.fill(0); pending = null; }
-  set({ outcome });
-  return outcome;
 }

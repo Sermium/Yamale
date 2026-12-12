@@ -3,8 +3,9 @@ import { test } from 'node:test';
 
 import { secretV2 } from '../../sdk/src/accountsecret.ts';
 import { bindingDigest, bindingMatchesSeed, type Binding } from '../../sdk/src/pqbinding.ts';
-import { adoptKey, readAccount, resealAccount, sealedVersion, unlockAccount, updateAccount, type KeyStore } from './device.ts';
+import { adoptKey, forgetAccount, readAccount, resealAccount, sealedVersion, unlockAccount, updateAccount, type KeyStore } from './device.ts';
 import { backedUpElsewhere, backupPending, finishBackup, forgetPq, heldSecret, lookOnly, pqState, requestBackupCode, staleHere, startFirstOpen, type PqContext } from './pqstate.ts';
+import { changePassword } from './reset.ts';
 
 const PASSWORD = 'the long password';
 const key = () => new Uint8Array(32).fill(7);
@@ -15,13 +16,15 @@ function memory(): KeyStore {
 }
 
 /** The traceability API's bindings and both account services, enough for these flows. */
-function world(opts: { activateConflict?: boolean } = {}) {
+function world(opts: { activateConflict?: boolean; on?: (call: string) => Promise<void> | void } = {}) {
   const calls: string[] = [];
   let binding: { b: Binding; state: 'pending' | 'active' } | null = null;
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
   const fetchImpl = (async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     calls.push(`${method} ${url}`);
+    // Something the app does while this request is in flight (a lock, another open).
+    await opts.on?.(`${method} ${url}`);
     if (url.endsWith('/v1/health')) return json({ ok: true });
     if (url.includes('/v1/pq/binding')) {
       if (method === 'GET') return binding ? json({ binding: binding.b, state: binding.state, expires_at: 1 }) : json({ error: 'none' }, 404);
@@ -192,4 +195,116 @@ test('a first open that finishes after forgetPq keeps no password, no secret and
   forgetPq();
   await looking;
   assert.equal(pqState().outcome, null);
+});
+
+/** An enrolled account opened with its password: its claim is pending and a back-up waits for the second step. */
+async function waitingForBackup(w: ReturnType<typeof world>) {
+  await adoptKey(key(), 'a@b.c', PASSWORD, w.ctx.store);
+  updateAccount({ protection: 'enrolled' }, w.ctx.store);
+  const held = await startFirstOpen(key(), PASSWORD, w.ctx);
+  assert.equal(pqState().outcome, 'backup');
+  return held;
+}
+
+test('a back-up that finishes after a lock publishes nothing, activates nothing, and leaves a newer open\'s back-up alone', async () => {
+  forgetPq();
+  let lockAt: string | null = null;
+  let held: Uint8Array | null = null;
+  const w = world({ on: async (call) => {
+    if (call !== lockAt) return;
+    lockAt = null;
+    forgetPq(); // the app locks while the services take the new holdings
+    held = await startFirstOpen(await unlockAccount(readAccount(w.ctx.store)!, PASSWORD), PASSWORD, w.ctx); // and is opened again
+  } });
+  await waitingForBackup(w);
+  assert.ok((await requestBackupCode()).ok);
+  lockAt = 'POST http://custodian/v1/password';
+  await finishBackup({ factor: 'totp', answer: '123456' });
+  assert.ok(!w.calls.some((c) => c.endsWith('/activate')), 'nothing activated after the lock');
+  assert.equal(w.binding()!.state, 'pending');
+  assert.equal(pqState().outcome, 'backup', 'the newer open\'s state, not the old back-up\'s');
+  assert.ok(backupPending(), 'the newer open\'s back-up is still held');
+  // And it is intact: its own back-up completes.
+  assert.ok((await requestBackupCode()).ok);
+  assert.equal(await finishBackup({ factor: 'totp', answer: '123456' }), 'ready');
+  assert.equal(w.binding()!.state, 'active');
+  assert.ok(held!.some((b) => b !== 0));
+});
+
+test('a lock while the activation runs: nothing published, and a refused activation drops no seed', async () => {
+  for (const activateConflict of [false, true]) {
+    forgetPq();
+    let armed = false;
+    const w = world({ activateConflict, on: (call) => { if (armed && call.endsWith('/activate')) { armed = false; forgetPq(); } } });
+    await waitingForBackup(w);
+    assert.ok((await requestBackupCode()).ok);
+    armed = true;
+    await finishBackup({ factor: 'totp', answer: '123456' });
+    assert.equal(pqState().outcome, null, `no banner after the lock (conflict: ${activateConflict})`);
+    assert.equal(backupPending(), false);
+    assert.equal(sealedVersion(readAccount(w.ctx.store)!), 2, 'not resealed as version 1 after the lock');
+  }
+});
+
+test('a back-up that throws says the back-up failed instead of leaving the banner busy', async () => {
+  forgetPq();
+  const w = world();
+  await waitingForBackup(w);
+  assert.ok((await requestBackupCode()).ok);
+  forgetAccount(w.ctx.store); // recording the back-up then throws: no account on this device
+  assert.equal(await finishBackup({ factor: 'totp', answer: '123456' }), 'backup-waiting');
+  assert.deepEqual(pqState(), { outcome: 'backup-waiting', backup: 'failed' });
+});
+
+test('asking for the back-up code after a lock sends no code and publishes nothing', async () => {
+  forgetPq();
+  let armed = false;
+  const w = world({ on: (call) => { if (armed && call.endsWith('/v1/health')) { armed = false; forgetPq(); } } });
+  await waitingForBackup(w);
+  armed = true;
+  const asked = await requestBackupCode();
+  assert.ok(!asked.ok);
+  assert.ok(!w.calls.some((c) => c.endsWith('/v1/signin/start')), 'no sign-in started with the held password');
+  assert.equal(pqState().outcome, null);
+});
+
+test('a password change reported after a lock publishes nothing and leaves a newer open\'s back-up alone', async () => {
+  forgetPq();
+  // The newer open is of another account (its own store and server), so its state cannot be mistaken for the old one's.
+  const later = world();
+  await adoptKey(key(), 'a@b.c', PASSWORD, later.ctx.store);
+  updateAccount({ protection: 'enrolled' }, later.ctx.store);
+  let armed = false;
+  const w = world({ on: async (call) => {
+    if (!armed || !call.endsWith('/activate')) return;
+    armed = false;
+    forgetPq(); // locked while the activation runs
+    await startFirstOpen(key(), PASSWORD, later.ctx); // and opened again
+  } });
+  const held = await waitingForBackup(w);
+  armed = true;
+  await backedUpElsewhere(held);
+  assert.equal(pqState().outcome, 'backup', 'the newer open\'s state, not \'ready\' from the old one');
+  assert.ok(backupPending(), 'the newer open\'s back-up is not dropped');
+  assert.ok((await requestBackupCode()).ok);
+  assert.equal(await finishBackup({ factor: 'totp', answer: '123456' }), 'ready', 'and it is intact');
+  assert.equal(later.binding()!.state, 'active');
+});
+
+test('a password change whose reset copy a service refused leaves the binding pending, and the next password open asks again', async () => {
+  forgetPq();
+  const w = world();
+  const NEW_PASSWORD = 'the new long password';
+  const held = await waitingForBackup(w);
+  const refusing = (async (url: string, init?: RequestInit) => url === 'http://recovery/v1/reset/deposit'
+    ? new Response('{"error":"down"}', { status: 503 }) : w.ctx.fetchImpl!(url, init)) as unknown as typeof fetch;
+  const out = await changePassword(w.ctx.services, 'a@b.c', held, PASSWORD, NEW_PASSWORD, { factor: 'totp', answer: '123456' }, '', refusing);
+  assert.ok(out.ok && !out.resetCopy);
+  // What the password screen does then (clients/accounts/src/Reset.tsx): reseal, and report no back-up.
+  await resealAccount(held, NEW_PASSWORD, w.ctx.store);
+  assert.equal(w.binding()!.state, 'pending');
+  assert.equal(readAccount(w.ctx.store)!.pqBackup, undefined);
+  forgetPq();
+  await startFirstOpen(await unlockAccount(readAccount(w.ctx.store)!, NEW_PASSWORD), NEW_PASSWORD, w.ctx);
+  assert.equal(pqState().outcome, 'backup', 'the back-up step is offered again');
 });
