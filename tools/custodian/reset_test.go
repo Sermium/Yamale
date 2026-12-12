@@ -307,6 +307,54 @@ func TestOnlyTheAccountKeyDepositsAResetCopy(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, status)
 }
 
+// A reset copy holds the account secret sealed: 48 bytes for the bare key,
+// 81 for the key and its post-quantum seed. Nothing else is taken.
+func TestAResetCopyHoldsEitherVersionOfTheSecret(t *testing.T) {
+	p := newResetPair(t)
+	deposit := func(size int) int {
+		ct, nonce, half := make([]byte, size), make([]byte, 12), make([]byte, 32)
+		ct[0] = byte(size)
+		issued := p.custodian.clock.Unix()
+		payload := append(append(append([]byte(recovery.RoleCustodian), ct...), nonce...), half...)
+		status, _ := call(t, p.custodian.server.handleResetDeposit, "/v1/reset/deposit", resetDepositRequest{
+			Email: resetMail, Ciphertext: ct, Nonce: nonce, Half: half,
+			keySigned: keySigned{PubKey: p.key.PubKey().SerializeCompressed(), Issued: issued,
+				Signature: signKey(t, p.key, "deposit", resetMail, "", issued, payload)},
+		}, nil)
+		return status
+	}
+	require.Equal(t, http.StatusOK, deposit(48))
+	require.Equal(t, http.StatusOK, deposit(81))
+	account, err := p.custodian.server.store.Get(p.custodian.server.index.Of(resetMail))
+	require.NoError(t, err)
+	got, ok, err := p.custodian.server.store.ResetCopyOf(account)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Len(t, got.Ciphertext, 81, "the newer copy replaced the older")
+	for _, size := range []int{32, 49, 65, 80, 82} {
+		require.Equal(t, http.StatusBadRequest, deposit(size), "size %d", size)
+	}
+}
+
+// The notice /v1/password sends covers both a new password and a backup of
+// the account secret under the same password (the post-quantum seed), so it
+// says either; a reset keeps its own wording.
+func TestThePasswordNoticeAlsoCoversABackup(t *testing.T) {
+	at := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	subject, body := passwordChangedEmail("en", at, false)
+	require.Equal(t, "Your Yamale password or account backup was updated", subject)
+	require.Contains(t, body, "The password or the backup of your Yamale account was updated on 2026-12-12 10:00 UTC.")
+	require.Contains(t, body, "If this was not you, contact the platform at once: it can freeze the account.")
+	subject, body = passwordChangedEmail("fr", at, false)
+	require.Equal(t, "Le mot de passe ou la sauvegarde de votre compte Yamale a été mis à jour", subject)
+	require.Contains(t, body, "Le mot de passe ou la sauvegarde de votre compte Yamale a été mis à jour le 2026-12-12 10:00 UTC.")
+	require.Contains(t, body, "Si ce n'est pas vous, contactez la plateforme sans attendre : elle peut geler le compte.")
+	subject, _ = passwordChangedEmail("en", at, true)
+	require.Equal(t, "Your Yamale password was reset", subject)
+	subject, _ = passwordChangedEmail("fr", at, true)
+	require.Equal(t, "Le mot de passe de votre compte Yamale a été réinitialisé", subject)
+}
+
 func TestAnAuthenticatorAccountNeedsItsCodeToo(t *testing.T) {
 	p := newResetPair(t)
 	secret, err := NewTOTPSecret()

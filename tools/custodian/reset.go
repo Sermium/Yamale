@@ -773,8 +773,11 @@ func (s *server) handleResetDeposit(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	if len(req.Ciphertext) != 48 || len(req.Nonce) != 12 || len(req.Half) != 32 {
-		refuse(w, http.StatusBadRequest, "a reset copy is a 48-byte sealed key, a 12-byte nonce and a 32-byte half")
+	// The sealed account secret: version 1 is the 32-byte key, version 2 the
+	// 65-byte key and post-quantum seed (clients/sdk/src/accountsecret.ts),
+	// each with a 16-byte tag. The service never opens it.
+	if (len(req.Ciphertext) != 48 && len(req.Ciphertext) != 81) || len(req.Nonce) != 12 || len(req.Half) != 32 {
+		refuse(w, http.StatusBadRequest, "a reset copy is a 48- or 81-byte sealed account secret, a 12-byte nonce and a 32-byte half")
 		return
 	}
 	email := enrolEmail(req.Email)
@@ -919,22 +922,28 @@ func resetStartedEmail(lang string, readyAt time.Time, link string) (string, str
 			"If it was you, there is nothing to do: come back after that time to choose a new password.\n"
 }
 
+// passwordChangedEmail is the notice /v1/password sends. Outside a reset the
+// same call also backs up the account secret under the unchanged password (the
+// first open's post-quantum seed), so the notice names both; no request field
+// chooses the wording or skips it, so a real password change always alerts.
 func passwordChangedEmail(lang string, at time.Time, reset bool) (string, string) {
 	when := at.UTC().Format("2006-01-02 15:04") + " UTC"
-	how := "changed"
-	if reset {
-		how = "reset"
-	}
 	if strings.HasPrefix(lang, "fr") {
-		how = "modifié"
 		if reset {
-			how = "réinitialisé"
+			return "Le mot de passe de votre compte Yamale a été réinitialisé",
+				"Le mot de passe de votre compte Yamale a été réinitialisé le " + when + ".\n\n" +
+					"Si ce n'est pas vous, contactez la plateforme sans attendre : elle peut geler le compte.\n"
 		}
-		return "Le mot de passe de votre compte Yamale a été " + how,
-			"Le mot de passe de votre compte Yamale a été " + how + " le " + when + ".\n\n" +
+		return "Le mot de passe ou la sauvegarde de votre compte Yamale a été mis à jour",
+			"Le mot de passe ou la sauvegarde de votre compte Yamale a été mis à jour le " + when + ".\n\n" +
 				"Si ce n'est pas vous, contactez la plateforme sans attendre : elle peut geler le compte.\n"
 	}
-	return "Your Yamale password was " + how,
-		"The password of your Yamale account was " + how + " on " + when + ".\n\n" +
+	if reset {
+		return "Your Yamale password was reset",
+			"The password of your Yamale account was reset on " + when + ".\n\n" +
+				"If this was not you, contact the platform at once: it can freeze the account.\n"
+	}
+	return "Your Yamale password or account backup was updated",
+		"The password or the backup of your Yamale account was updated on " + when + ".\n\n" +
 			"If this was not you, contact the platform at once: it can freeze the account.\n"
 }
