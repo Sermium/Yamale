@@ -19,6 +19,7 @@ import { toBech32 } from '@cosmjs/encoding';
 import { AllowedMsgAllowance, BasicAllowance } from './generated/cosmos/feegrant/v1beta1/feegrant.ts';
 import type { Coin } from './denom.ts';
 import type { EncodeObject } from './signing.ts';
+import { signingKey } from './accountsecret.ts';
 
 const T = '/blockchain.jewel.v1.';
 const utf8 = new TextEncoder();
@@ -123,9 +124,13 @@ export function ownershipProofBytes(chainId: string, jewelId: string, issuedAt: 
 
 /* ------------------------------------------------------------------- keys */
 
-/** A Cosmos secp256k1 signature: SHA-256 of the message, low-S, r‖s. */
+/**
+ * A Cosmos secp256k1 signature: SHA-256 of the message, low-S, r‖s.
+ * `privateKey` is a 32-byte key or an account secret of either version
+ * (accountsecret.ts): only its signing key is used.
+ */
 export function signArbitrary(privateKey: Uint8Array, message: Uint8Array): Uint8Array {
-  return secp256k1.sign(sha256(message), privateKey, { lowS: true }).toCompactRawBytes();
+  return secp256k1.sign(sha256(message), signingKey(privateKey), { lowS: true }).toCompactRawBytes();
 }
 
 export function verifyArbitrary(pubKey: Uint8Array, message: Uint8Array, signature: Uint8Array): boolean {
@@ -137,8 +142,9 @@ export function verifyArbitrary(pubKey: Uint8Array, message: Uint8Array, signatu
   }
 }
 
+/** The compressed public key of a 32-byte key, or of an account secret's signing key. */
 export function compressedPublicKey(privateKey: Uint8Array): Uint8Array {
-  return secp256k1.getPublicKey(privateKey, true);
+  return secp256k1.getPublicKey(signingKey(privateKey), true);
 }
 
 export function addressOfPublicKey(pubKey: Uint8Array, prefix = 'yml'): string {

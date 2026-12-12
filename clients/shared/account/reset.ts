@@ -20,6 +20,7 @@ import { Secp256k1, Sha256 } from '@cosmjs/crypto';
 import { chacha20poly1305 } from '@noble/ciphers/chacha.js';
 
 import { addressOfPublicKey, compressedPublicKey } from '../../sdk/src/jewel.ts';
+import { signingKey } from '../../sdk/src/accountsecret.ts';
 import { canonicalEmail, signDeposit, type Holding } from '../../wallet/src/account/deposit.ts';
 import { base64, encodeHolding, type Services } from '../../wallet/src/account/enrol.ts';
 import { protect, ROLE_CUSTODIAN, ROLE_DEVICE, ROLE_RECOVERY } from '../../wallet/src/account/protect.ts';
@@ -66,7 +67,7 @@ export function keySignedDigest(purpose: string, email: string, id: string, pubK
 async function keySigned(key: Uint8Array, purpose: string, email: string, id: string, payload: Uint8Array) {
   const pubkey = compressedPublicKey(key);
   const issued = Math.floor(Date.now() / 1000);
-  const sig = await Secp256k1.createSignature(keySignedDigest(purpose, email, id, pubkey, issued, payload), key);
+  const sig = await Secp256k1.createSignature(keySignedDigest(purpose, email, id, pubkey, issued, payload), signingKey(key));
   return { pubkey: base64(pubkey), issued, signature: base64(sig.toFixedLength().slice(0, 64)) };
 }
 
@@ -241,6 +242,25 @@ export async function finishReset(services: Services, reset: PendingReset, key: 
   if (!out.ok) return out;
   forgetPendingReset();
   await depositResetCopy(services, reset.email, key, fetchImpl);
+  return out;
+}
+
+/**
+ * Leave the account secret as it is now (version 2 once it holds its
+ * post-quantum seed) at both services, keeping the current password: new
+ * holdings through the same /v1/password a change uses, with the same second
+ * step, then a fresh reset copy. The first open of post-quantum step 4 backs
+ * the seed up this way (pqfirstopen.ts). The custodian sends its usual notice
+ * that the password was replaced, though it is the same one.
+ */
+export async function backUpSecret(services: Services, email: string, secret: Uint8Array, password: string,
+  proof: { factor: string; answer: string; nonce?: string; issued?: number }, lang = '',
+  fetchImpl: typeof fetch = fetch): Promise<{ ok: true; deviceHolding: Holding } | Failure> {
+  const out = await replacePassword(services, email, secret, password, { current: password, proof }, lang, fetchImpl);
+  if (!out.ok) return out;
+  if (!(await depositResetCopy(services, email, secret, fetchImpl))) {
+    return { ok: false, status: 503, error: 'a service did not take the reset copy' };
+  }
   return out;
 }
 

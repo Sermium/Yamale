@@ -184,8 +184,33 @@ export async function unlockWithBiometrics(address: string): Promise<Uint8Array 
   } catch {
     return null;
   }
-  if (addressOfPublicKey(compressedPublicKey(key)) !== address) { key.fill(0); return null; }
+  let ours = false;
+  try { ours = addressOfPublicKey(compressedPublicKey(key)) === address; } catch { ours = false; }
+  if (!ours) { key.fill(0); return null; }
   return key;
+}
+
+/**
+ * After the account secret on this device became version 2 (pqfirstopen.ts,
+ * "keep"): the biometric copy is sealed again with it, or it would keep opening
+ * the version 1 secret. A 'device' copy is sealed again at once, with the
+ * browser key it already has. A 'prf' copy cannot be without the finger or the
+ * face, so biometrics are turned off instead; the person turns them on again
+ * from the settings, which seals the version 2 secret.
+ */
+export async function resealBiometrics(address: string, secret: Uint8Array): Promise<void> {
+  const s = saved();
+  if (!s || s.address !== address) return;
+  if (s.mode !== 'device') { await disableBiometrics(); return; }
+  try {
+    const browserKey = await idbDo<CryptoKey | undefined>('readonly', (st) => st.get(address) as IDBRequest<CryptoKey | undefined>);
+    if (!browserKey) { await disableBiometrics(); return; }
+    const nonce = random(12);
+    const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, browserKey, secret as Uint8Array<ArrayBuffer>));
+    localStorage.setItem(STORE, JSON.stringify({ ...s, nonce: toBase64Url(nonce), sealed: toBase64Url(sealed) }));
+  } catch {
+    await disableBiometrics();
+  }
 }
 
 /** Turn biometrics off on this device. The passkey stays in the device's keychain, unused. */

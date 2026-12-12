@@ -49,7 +49,7 @@ import { addressOfPublicKey, compressedPublicKey, fromBase64Url, toBase64Url, to
 import {
   XWING_CIPHERTEXT_BYTES, XWING_SEED_BYTES, usableXWingKey, xwingDecapsulate, xwingEncapsulate, xwingPublicKey,
 } from '../../sdk/src/xwing.ts';
-import { readAccount, writeImportedAccount, type KeyStore, type StoredAccount } from './device.ts';
+import { readAccount, sealedVersion, updateAccount, writeImportedAccount, type KeyStore, type StoredAccount } from './device.ts';
 
 export const ACCOUNTS_ORIGIN = 'https://accounts.yamaletech.com';
 export const ACCOUNTS_PATH = '/accounts/';
@@ -214,6 +214,15 @@ function open(box: Uint8Array, privateKey: Uint8Array, origin: string, state: st
 
 const defaultRandom = (n: number) => crypto.getRandomValues(new Uint8Array(n));
 
+/** Whether an opened account secret, of either version (accountsecret.ts), is this address's. */
+function secretOpens(secret: Uint8Array, address: string): boolean {
+  try {
+    return addressOfPublicKey(compressedPublicKey(secret)) === address;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * On the accounts page: the account sealed for the app that asked, as a
  * fragment, in the box version the app's request asked for. The payload's own
@@ -272,9 +281,10 @@ export function receiveHandoff(hash: string, origin: string, session: KeyStore =
     if (parsed.v !== 1 || !parsed.account?.address || !parsed.account?.sealed) return { outcome: 'failed' };
     account = parsed.account;
     if (parsed.key) {
-      // Used only if it is the account's own key.
+      // Used only if it is the account's own secret: the bare key (version 1)
+      // or the key and its post-quantum seed (version 2).
       const k = fromHex(parsed.key);
-      if (k.length === 32 && addressOfPublicKey(compressedPublicKey(k)) === account.address) key = k;
+      if (secretOpens(k, account.address)) key = k;
       else k.fill(0);
     }
   } catch {
@@ -282,7 +292,13 @@ export function receiveHandoff(hash: string, origin: string, session: KeyStore =
   }
   const here = readAccount(store);
   if (here) {
-    if (here.address === account.address) return { outcome: 'imported', account, ...(key ? { key } : {}) };
+    if (here.address === account.address) {
+      // This app holds the account sealed as version 1 and is handed it as
+      // version 2: the seed comes along, so the copy here is replaced by the
+      // newer one. Its flags (protection, sponsorship) stay this app's own.
+      if (sealedVersion(here) === 1 && sealedVersion(account) === 2) updateAccount({ sealed: account.sealed }, store);
+      return { outcome: 'imported', account, ...(key ? { key } : {}) };
+    }
     key?.fill(0);
     return { outcome: 'exists', account };
   }

@@ -45,6 +45,7 @@ import { toBech32 } from '@cosmjs/encoding';
 import { makeCosmoshubPath } from '@cosmjs/proto-signing';
 
 import { publicKeyOf, signDeposit, type Holding } from './deposit.ts';
+import { signingKey } from '../../../sdk/src/accountsecret.ts';
 import { protect, ROLE_CUSTODIAN, ROLE_DEVICE, ROLE_RECOVERY } from './protect.ts';
 
 export class EnrolError extends Error {
@@ -85,7 +86,7 @@ export async function privateKeyFromMnemonic(
 
 /** The bech32 address a private key controls on this chain. */
 export async function addressOf(privateKey: Uint8Array, prefix = 'yml'): Promise<string> {
-  const { pubkey } = await Secp256k1.makeKeypair(privateKey);
+  const { pubkey } = await Secp256k1.makeKeypair(signingKey(privateKey));
   return toBech32(prefix, rawSecp256k1PubkeyToRawAddress(Secp256k1.compressPubkey(pubkey)));
 }
 

@@ -15,6 +15,7 @@
 import { Secp256k1, Sha256 } from '@cosmjs/crypto';
 
 import type { Share } from './shamir.ts';
+import { signingKey } from '../../../sdk/src/accountsecret.ts';
 
 const DEPOSIT_DOMAIN = 'yamale/recovery/deposit/v1';
 
@@ -113,17 +114,19 @@ export async function signDeposit(
   role: string,
   holding: Holding,
 ): Promise<Uint8Array> {
-  const { pubkey } = await Secp256k1.makeKeypair(privateKey);
+  // An account secret of either version signs with its secp256k1 key alone.
+  const key = signingKey(privateKey);
+  const { pubkey } = await Secp256k1.makeKeypair(key);
   const compressed = Secp256k1.compressPubkey(pubkey);
   const digest = depositDigest(email, role, compressed, holding);
-  const signature = await Secp256k1.createSignature(digest, privateKey);
+  const signature = await Secp256k1.createSignature(digest, key);
   // r and s, 32 bytes each, no recovery byte — which toFixedLength appends.
   return signature.toFixedLength().slice(0, SIGNATURE_LEN);
 }
 
 /** The compressed public key for a private key, which is what a deposit carries. */
 export async function publicKeyOf(privateKey: Uint8Array): Promise<Uint8Array> {
-  const { pubkey } = await Secp256k1.makeKeypair(privateKey);
+  const { pubkey } = await Secp256k1.makeKeypair(signingKey(privateKey));
   return Secp256k1.compressPubkey(pubkey);
 }
 

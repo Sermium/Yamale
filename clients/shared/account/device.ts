@@ -22,6 +22,7 @@
 import { secp256k1 } from '@noble/curves/secp256k1';
 
 import { open, seal, WrongSeal, type Sealed } from '../../wallet/src/account/seal.ts';
+import { parseSecret, sealedSecretVersion, secretV2 } from '../../sdk/src/accountsecret.ts';
 import { canonicalEmail } from '../../wallet/src/account/deposit.ts';
 import { addressOfPublicKey, compressedPublicKey, fromBase64Url, toBase64Url } from '../../sdk/src/jewel.ts';
 
@@ -49,6 +50,12 @@ export interface StoredAccount {
   sponsorList?: number;
   /** Whether this device has left a reset copy of the key with both services (reset.ts). */
   resetCopy?: boolean;
+  /**
+   * The binding (SHA-256 of its message, hex; sdk pqbinding.ts) whose seed both
+   * account services already hold, so a later open does not back it up a second
+   * time (pqfirstopen.ts). Absent until the first back-up.
+   */
+  pqBackup?: string;
 }
 
 export const MIN_PASSWORD = 10;
@@ -123,11 +130,21 @@ export async function adoptKey(privateKey: Uint8Array, email: string, password: 
   return account;
 }
 
+/**
+ * A new account. Its `privateKey` is the account secret, version 2
+ * (sdk/src/accountsecret.ts): the secp256k1 key and a post-quantum seed made
+ * together, so a new account never needs the first open's upgrade.
+ */
 export async function createAccount(email: string, password: string, store: KeyStore = browserStore(),
-  newKey: () => Uint8Array = () => secp256k1.utils.randomPrivateKey()): Promise<{ account: StoredAccount; privateKey: Uint8Array }> {
+  newKey: () => Uint8Array = () => secp256k1.utils.randomPrivateKey(),
+  newSeed: () => Uint8Array = () => crypto.getRandomValues(new Uint8Array(32))): Promise<{ account: StoredAccount; privateKey: Uint8Array }> {
   if (readAccount(store)) throw new Error(ACCOUNT_EXISTS);
   if (password.length < MIN_PASSWORD) throw new Error(`a password needs at least ${MIN_PASSWORD} characters`);
-  const privateKey = newKey();
+  const key = newKey();
+  const seed = newSeed();
+  const privateKey = secretV2(key, seed);
+  key.fill(0);
+  seed.fill(0);
   return { account: await adoptKey(privateKey, email, password, store), privateKey };
 }
 
@@ -139,11 +156,31 @@ export async function unlockAccount(account: StoredAccount, password: string): P
     if (err instanceof WrongSeal) throw new WrongPassword();
     throw err;
   }
+  // Version 1 (the bare key) or version 2 (the key and its seed); any other
+  // shape is not this account, whatever opened it.
+  try {
+    parseSecret(key);
+  } catch {
+    key.fill(0);
+    throw new WrongPassword();
+  }
   if (addressOfPublicKey(compressedPublicKey(key)) !== account.address) {
     key.fill(0);
     throw new WrongPassword();
   }
   return key;
+}
+
+/**
+ * Which version of the account secret this copy holds, read from the sealed
+ * length without the password: 1 (48 bytes sealed), 2 (81), null for neither.
+ */
+export function sealedVersion(account: StoredAccount): 1 | 2 | null {
+  try {
+    return sealedSecretVersion(fromBase64Url(account.sealed.ciphertext).length);
+  } catch {
+    return null;
+  }
 }
 
 /**
