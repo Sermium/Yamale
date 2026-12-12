@@ -37,9 +37,12 @@ func bytesOf(n int, fill byte) []byte {
 	return out
 }
 
-func claimPq(s *server, b pqBinding) int {
+// claimPq claims b with the request signed by k, as the apps do.
+func claimPq(t *testing.T, s *server, k *secp256k1PrivKey, b pqBinding) int {
+	t.Helper()
 	body, _ := json.Marshal(b)
-	return serve(s, request(http.MethodPost, "/v1/pq/binding", body)).Code
+	r := sign(t, request(http.MethodPost, "/v1/pq/binding", body), k, "pq-claim", b.Address+"."+b.digest(), s.now().Unix())
+	return serve(s, r).Code
 }
 
 func readPq(t *testing.T, s *server, address string) (int, pqView) {
@@ -74,7 +77,7 @@ func TestAClaimIsPendingThenActiveForGood(t *testing.T) {
 
 	code, _ := readPq(t, s, b.Address)
 	require.Equal(t, http.StatusNotFound, code)
-	require.Equal(t, http.StatusOK, claimPq(s, b))
+	require.Equal(t, http.StatusOK, claimPq(t, s, k, b))
 	code, v := readPq(t, s, b.Address)
 	require.Equal(t, http.StatusOK, code)
 	require.Equal(t, pqStatePending, v.State)
@@ -83,7 +86,7 @@ func TestAClaimIsPendingThenActiveForGood(t *testing.T) {
 
 	// Claimed again, the same keys renew the claim.
 	advance(3 * 24 * time.Hour)
-	require.Equal(t, http.StatusOK, claimPq(s, b))
+	require.Equal(t, http.StatusOK, claimPq(t, s, k, b))
 	_, v = readPq(t, s, b.Address)
 	require.Equal(t, testNow.Add(10*24*time.Hour).Unix(), v.ExpiresAt)
 
@@ -96,8 +99,8 @@ func TestAClaimIsPendingThenActiveForGood(t *testing.T) {
 	advance(365 * 24 * time.Hour)
 	code, _ = readPq(t, s, b.Address)
 	require.Equal(t, http.StatusOK, code)
-	require.Equal(t, http.StatusConflict, claimPq(s, testBinding(t, k, 9)))
-	require.Equal(t, http.StatusOK, claimPq(s, b), "the same keys are simply answered")
+	require.Equal(t, http.StatusConflict, claimPq(t, s, k, testBinding(t, k, 9)))
+	require.Equal(t, http.StatusOK, claimPq(t, s, k, b), "the same keys are simply answered")
 	require.Equal(t, http.StatusOK, activatePq(t, s, k, b.Address, b.digest()))
 }
 
@@ -106,15 +109,15 @@ func TestADifferentClaimWaitsForTheFirstToLapse(t *testing.T) {
 	advance := movingClock(s)
 	k := testKey("pq-two-devices")
 	first, second := testBinding(t, k, 1), testBinding(t, k, 2)
-	require.Equal(t, http.StatusOK, claimPq(s, first))
-	require.Equal(t, http.StatusConflict, claimPq(s, second))
+	require.Equal(t, http.StatusOK, claimPq(t, s, k, first))
+	require.Equal(t, http.StatusConflict, claimPq(t, s, k, second))
 	require.Equal(t, http.StatusConflict, activatePq(t, s, k, first.Address, second.digest()))
 
 	advance(7*24*time.Hour + time.Second)
 	code, _ := readPq(t, s, first.Address)
 	require.Equal(t, http.StatusNotFound, code, "an expired claim is as if nothing were bound")
 	require.Equal(t, http.StatusNotFound, activatePq(t, s, k, first.Address, first.digest()))
-	require.Equal(t, http.StatusOK, claimPq(s, second))
+	require.Equal(t, http.StatusOK, claimPq(t, s, k, second))
 	_, v := readPq(t, s, second.Address)
 	require.Equal(t, second.digest(), v.Binding.digest())
 }
@@ -127,13 +130,13 @@ func TestOnlyTheAddressClaimsAndActivates(t *testing.T) {
 	// Another key, presented for this address.
 	forged := testBinding(t, other, 1)
 	forged.Address = b.Address
-	require.Equal(t, http.StatusUnauthorized, claimPq(s, forged))
+	require.Equal(t, http.StatusUnauthorized, claimPq(t, s, other, forged))
 	// The right key, but its signature over other keys.
 	swapped := b
 	swapped.XWingKey = bytesOf(pqXWingKeyBytes, 7)
-	require.Equal(t, http.StatusUnauthorized, claimPq(s, swapped))
+	require.Equal(t, http.StatusUnauthorized, claimPq(t, s, k, swapped))
 
-	require.Equal(t, http.StatusOK, claimPq(s, b))
+	require.Equal(t, http.StatusOK, claimPq(t, s, k, b))
 	require.Equal(t, http.StatusForbidden, activatePq(t, s, other, b.Address, b.digest()))
 	// A signature over another digest does not activate this one.
 	body, _ := json.Marshal(map[string]string{"digest": b.digest()})
@@ -154,12 +157,45 @@ func TestAMalformedBindingIsRefused(t *testing.T) {
 	} {
 		b := good
 		change(&b)
-		require.Equal(t, http.StatusBadRequest, claimPq(s, b), name)
+		require.Equal(t, http.StatusBadRequest, claimPq(t, s, k, b), name)
 	}
 	require.Equal(t, http.StatusBadRequest, serve(s, request(http.MethodPost, "/v1/pq/binding", []byte(`{"address":"x","extra":1}`))).Code)
 	code, _ := readPq(t, s, "not-an-address")
 	require.Equal(t, http.StatusBadRequest, code)
 	require.Equal(t, http.StatusBadRequest, activatePq(t, s, k, good.Address, "ABC"))
+}
+
+// A copy of a public binding, re-posted without the owner's signed request,
+// can neither renew a pending claim nor bring a lapsed one back.
+func TestACopyOfABindingCannotRenewIt(t *testing.T) {
+	s := testServer(t)
+	advance := movingClock(s)
+	k, other := testKey("pq-owner"), testKey("pq-stranger")
+	b := testBinding(t, k, 1)
+	body, _ := json.Marshal(b)
+	post := func() int { return serve(s, request(http.MethodPost, "/v1/pq/binding", body)).Code }
+
+	require.Equal(t, http.StatusUnauthorized, post(), "no headers, nothing stored")
+	code, _ := readPq(t, s, b.Address)
+	require.Equal(t, http.StatusNotFound, code)
+
+	require.Equal(t, http.StatusOK, claimPq(t, s, k, b))
+	advance(3 * 24 * time.Hour)
+	require.Equal(t, http.StatusUnauthorized, post())
+	_, v := readPq(t, s, b.Address)
+	require.Equal(t, testNow.Add(7*24*time.Hour).Unix(), v.ExpiresAt, "not renewed")
+
+	// Another account's signed request for this binding.
+	require.Equal(t, http.StatusForbidden, claimPq(t, s, other, b))
+	// A request signed for another binding's digest.
+	r := sign(t, request(http.MethodPost, "/v1/pq/binding", body), k, "pq-claim", b.Address+"."+testBinding(t, k, 2).digest(), s.now().Unix())
+	require.Equal(t, http.StatusUnauthorized, serve(s, r).Code)
+
+	// Lapsed: the copy does not bring it back.
+	advance(5 * 24 * time.Hour)
+	require.Equal(t, http.StatusUnauthorized, post())
+	code, _ = readPq(t, s, b.Address)
+	require.Equal(t, http.StatusNotFound, code)
 }
 
 // The binding the TypeScript SDK signs (clients/sdk/src/pqaccount.test.ts
@@ -182,7 +218,5 @@ func TestTheSDKBindingVectorsVerifyHere(t *testing.T) {
 		require.Equal(t, v.MessageHex, hex.EncodeToString(v.Binding.message()))
 		require.Equal(t, v.DigestHex, v.Binding.digest())
 		require.NoError(t, v.Binding.check())
-		s := testServer(t)
-		require.Equal(t, http.StatusOK, claimPq(s, v.Binding))
 	}
 }

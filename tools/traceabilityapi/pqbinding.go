@@ -7,7 +7,8 @@ package main
 // the app has left the seed with both account services and activates it.
 //
 //	GET  /v1/pq/binding/{address}           public: {binding, state, expires_at}; 404 for none or an expired claim
-//	POST /v1/pq/binding                     the binding, signed by its own keys; 409 while a different one is live
+//	POST /v1/pq/binding                     the binding, signed by its own keys, and the request signed (pq-claim)
+//	                                        over "<address>.<digest>"; 409 while a different one is live
 //	POST /v1/pq/binding/{address}/activate  {"digest"}, signed (pq-activate) over "<address>.<digest>"
 //
 // The binding message, shared with clients/sdk/src/pqbinding.ts and pinned by
@@ -19,6 +20,12 @@ package main
 // low-S, r‖s), so only the address's own key can claim. The ML-DSA-65
 // signature is stored and served, and checked by every app before it seals
 // to the X-Wing key: this server takes no post-quantum dependency.
+//
+// The binding's own signature is static and the binding is public, so anyone
+// could re-post a copy to renew a pending claim for ever, or to bring a lapsed
+// one back. Every claim, first or renewal, therefore also carries the usual
+// signed-request headers (purpose pq-claim, 5-minute window): only the
+// address itself, now, can claim or renew.
 
 import (
 	"crypto/sha256"
@@ -171,7 +178,10 @@ func (s *server) handlePqRead(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, viewOf(rec))
 }
 
-// POST /v1/pq/binding: claim, or renew a claim of the same keys.
+// POST /v1/pq/binding: claim, or renew a claim of the same keys. The request
+// is signed by the binding's address (purpose pq-claim, subject
+// "<address>.<digest>") besides the binding's own signature, so a copy of a
+// public binding cannot renew or revive a claim.
 func (s *server) handlePqClaim(w http.ResponseWriter, r *http.Request) {
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(10 * time.Second))
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<10))
@@ -190,6 +200,16 @@ func (s *server) handlePqClaim(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusUnauthorized
 		}
 		refuse(w, status, err.Error())
+		return
+	}
+	digest := b.digest()
+	signer, err := s.signer(r, "pq-claim", func(string) string { return b.Address + "." + digest })
+	if err != nil {
+		refuse(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	if signer != b.Address {
+		refuse(w, http.StatusForbidden, "only the address itself claims its binding")
 		return
 	}
 	s.pqMu.Lock()
@@ -228,6 +248,7 @@ func (s *server) handlePqActivate(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadRequest, "a binding is activated by its yml address")
 		return
 	}
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(10 * time.Second))
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<10))
 	if err != nil {
 		readFailed(w, err, "an activation is at most 1 KiB")
