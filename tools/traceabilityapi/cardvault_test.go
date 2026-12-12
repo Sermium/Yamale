@@ -41,6 +41,11 @@ func box(fill byte) string {
 	return base64.StdEncoding.EncodeToString([]byte(strings.Repeat(string(rune(fill)), 93)))
 }
 
+// boxV2 is a well-formed version 2 box: 0x02 and 1180 bytes the server never opens.
+func boxV2(fill byte) string {
+	return base64.StdEncoding.EncodeToString(append([]byte{2}, []byte(strings.Repeat(string(rune(fill)), 1180))...))
+}
+
 const cardA = "02" + "11111111111111111111111111111111" + "11111111111111111111111111111111"
 const cardB = "03" + "22222222222222222222222222222222" + "22222222222222222222222222222222"
 
@@ -85,6 +90,27 @@ func TestBoxesAreAddedNeverOverwritten(t *testing.T) {
 	require.Len(t, v.Cards["7"].Holders, 2)
 }
 
+func TestAMemberUpgradesOnlyItsOwnBox(t *testing.T) {
+	shop, staff := addrOf(testKey("shop")), addrOf(testKey("staff"))
+	s := testServer(t, activeJeweler("1", testKey("shop"), testKey("staff")))
+	require.Equal(t, http.StatusOK, putVault(t, s, "shop", "1", "7", vaultCard{CardKey: cardA, Boxes: map[string]string{staff: box('s'), shop: box('b')}}))
+	// A colleague cannot upgrade the staff member's box for it.
+	require.Equal(t, http.StatusOK, putVault(t, s, "shop", "1", "7", vaultCard{CardKey: cardA, Boxes: map[string]string{staff: boxV2('x')}}))
+	_, v := readVault(t, s, "staff", "1")
+	require.Equal(t, box('s'), v.Cards["7"].Box)
+	// The member itself can, once, and never back.
+	require.Equal(t, http.StatusOK, putVault(t, s, "staff", "1", "7", vaultCard{CardKey: cardA, Boxes: map[string]string{staff: boxV2('s')}}))
+	_, v = readVault(t, s, "staff", "1")
+	require.Equal(t, boxV2('s'), v.Cards["7"].Box)
+	for _, again := range []string{box('t'), boxV2('t')} {
+		require.Equal(t, http.StatusOK, putVault(t, s, "staff", "1", "7", vaultCard{CardKey: cardA, Boxes: map[string]string{staff: again}}))
+		_, v = readVault(t, s, "staff", "1")
+		require.Equal(t, boxV2('s'), v.Cards["7"].Box)
+	}
+	_, v = readVault(t, s, "shop", "1")
+	require.Equal(t, box('b'), v.Cards["7"].Box, "the shop's own box is untouched")
+}
+
 func TestANewCardReplacesTheOldBoxes(t *testing.T) {
 	shop, staff := addrOf(testKey("shop")), addrOf(testKey("staff"))
 	s := testServer(t, activeJeweler("1", testKey("shop"), testKey("staff")))
@@ -101,6 +127,10 @@ func TestBoxesOnlyForMembersAndWellFormed(t *testing.T) {
 	outsider := addrOf(testKey("stranger"))
 	require.Equal(t, http.StatusBadRequest, putVault(t, s, "staff", "1", "7", vaultCard{CardKey: cardA, Boxes: map[string]string{outsider: box('o')}}))
 	require.Equal(t, http.StatusBadRequest, putVault(t, s, "staff", "1", "7", vaultCard{CardKey: cardA, Boxes: map[string]string{addrOf(testKey("staff")): "c2hvcnQ="}}))
+	// A version 2 box is 1181 bytes and starts with 0x02.
+	notV2 := base64.StdEncoding.EncodeToString(append([]byte{3}, make([]byte, 1180)...))
+	require.Equal(t, http.StatusBadRequest, putVault(t, s, "staff", "1", "7", vaultCard{CardKey: cardA, Boxes: map[string]string{addrOf(testKey("staff")): notV2}}))
+	require.Equal(t, http.StatusOK, putVault(t, s, "staff", "1", "7", vaultCard{CardKey: cardA, Boxes: map[string]string{addrOf(testKey("staff")): boxV2('v')}}))
 	require.Equal(t, http.StatusBadRequest, putVault(t, s, "staff", "1", "7", vaultCard{CardKey: "04" + cardA[2:], Boxes: map[string]string{}}))
 	require.Equal(t, http.StatusBadRequest, putVault(t, s, "staff", "1", "07", vaultCard{CardKey: cardA, Boxes: map[string]string{}}))
 }

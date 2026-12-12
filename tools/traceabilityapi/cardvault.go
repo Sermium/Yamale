@@ -38,10 +38,32 @@ import (
 
 const (
 	vaultMaxCards = 20000
-	// A box is a 33-byte ephemeral key, a 12-byte nonce and 32 bytes of secret
-	// plus the 16-byte tag: 93 bytes, 124 in base64.
-	vaultBoxLen = 124
+	// A version 1 box is a 33-byte ephemeral key, a 12-byte nonce and 32 bytes
+	// of secret plus the 16-byte tag: 93 bytes, 124 in base64.
+	vaultBoxLen   = 124
+	vaultBoxBytes = 93
+	// A version 2 box (clients/sdk/src/vaultbox.ts) is the byte 0x02, a
+	// 1120-byte X-Wing ciphertext, a 12-byte nonce and the 48-byte sealed
+	// secret: 1181 bytes, 1576 in base64.
+	vaultBoxV2Len   = 1576
+	vaultBoxV2Bytes = 1181
+	// A PUT carries one box per member: 256 KiB holds some 150 version 2 boxes.
+	vaultPutMax = 256 << 10
 )
+
+// vaultBoxVersion is 1 or 2 for a well-formed box, and 0 for anything else.
+func vaultBoxVersion(box string) int {
+	raw, err := base64.StdEncoding.DecodeString(box)
+	switch {
+	case err != nil:
+		return 0
+	case len(box) == vaultBoxLen && len(raw) == vaultBoxBytes:
+		return 1
+	case len(box) == vaultBoxV2Len && len(raw) == vaultBoxV2Bytes && raw[0] == 2:
+		return 2
+	}
+	return 0
+}
 
 var cardKeyPattern = regexp.MustCompile(`^0[23][0-9a-f]{64}$`)
 
@@ -218,13 +240,15 @@ func (s *server) handleVaultRead(w http.ResponseWriter, r *http.Request) {
 // stored one replaces the entry (the card was issued anew, and the old boxes
 // open a card that no longer works); the same key adds boxes for members who
 // had none, and never overwrites one, so a member cannot spoil a colleague's.
+// One exception: a member replaces its own version 1 box with a version 2
+// one, once its post-quantum binding is active (pqbinding.go).
 func (s *server) handleVaultPut(w http.ResponseWriter, r *http.Request) {
 	jewel := r.PathValue("jewel")
 	if n, err := strconv.ParseUint(jewel, 10, 64); err != nil || n == 0 || strconv.FormatUint(n, 10) != jewel {
 		refuse(w, http.StatusBadRequest, "a jewel is named by its id")
 		return
 	}
-	j, _, body, ok := s.catalogueSigner(w, r, 64<<10, "cardvault-put", func(j Jeweler, body []byte) (string, error) {
+	j, me, body, ok := s.catalogueSigner(w, r, vaultPutMax, "cardvault-put", func(j Jeweler, body []byte) (string, error) {
 		return sha256Hex([]byte(j.ID + ":" + jewel + ":" + string(body))), nil
 	})
 	if !ok {
@@ -252,8 +276,8 @@ func (s *server) handleVaultPut(w http.ResponseWriter, r *http.Request) {
 			refuse(w, http.StatusBadRequest, addr+" is not a member of "+j.Name)
 			return
 		}
-		if raw, err := base64.StdEncoding.DecodeString(box); err != nil || len(box) != vaultBoxLen || len(raw) != 93 {
-			refuse(w, http.StatusBadRequest, "a box is 93 bytes in base64")
+		if vaultBoxVersion(box) == 0 {
+			refuse(w, http.StatusBadRequest, "a box is 93 bytes (version 1), or 1181 bytes starting with 0x02 (version 2), in base64")
 			return
 		}
 	}
@@ -275,7 +299,9 @@ func (s *server) handleVaultPut(w http.ResponseWriter, r *http.Request) {
 	}
 	added := 0
 	for addr, box := range in.Boxes {
-		if _, had := cur.Boxes[addr]; !had {
+		old, had := cur.Boxes[addr]
+		upgrade := had && addr == me && vaultBoxVersion(old) == 1 && vaultBoxVersion(box) == 2
+		if !had || upgrade {
 			cur.Boxes[addr] = box
 			added++
 		}
