@@ -157,8 +157,64 @@ test('a pending claim that expires is free again, and its copy then learns it lo
   api.advance(8);
   const b = copy(api, 2);
   assert.equal((await firstOpen(input(key), b.deps)).outcome, 'ready');
-  const again = await firstOpen(input(v2(1), { enrolled: true }), copy(api, 9).deps);
+  const loser = copy(api, 9);
+  const again = await firstOpen(input(v2(1), { enrolled: true }), loser.deps);
   assert.equal(again.outcome, 'elsewhere');
+  assert.deepEqual(again.secret, key, 'the lost seed is dropped');
+  assert.deepEqual(loser.kept.at(-1), key, 'sealed again as version 1');
+});
+
+test('a version 2 copy meeting an active binding that is not its own goes back to version 1', async () => {
+  const api = fakeApi();
+  await firstOpen(input(key), copy(api, 1).deps);
+  const loser = copy(api, 9);
+  const out = await firstOpen(input(v2(2)), loser.deps);
+  assert.equal(out.outcome, 'elsewhere');
+  assert.deepEqual(out.secret, key);
+  assert.deepEqual(loser.kept, [key]);
+  assert.equal(loser.seeds(), 0);
+});
+
+test('a version 2 copy meeting a pending binding that is not its own goes back to version 1', async () => {
+  const api = fakeApi();
+  await firstOpen(input(key, { enrolled: true }), copy(api, 1, { servicesUp: false }).deps);
+  const loser = copy(api, 9);
+  const out = await firstOpen(input(v2(2)), loser.deps);
+  assert.equal(out.outcome, 'waiting');
+  assert.deepEqual(out.secret, key);
+  assert.deepEqual(loser.kept, [key]);
+});
+
+test('activation answering 409 sends the copy back to version 1', async () => {
+  const api = fakeApi();
+  const other = fakeApi();
+  await firstOpen(input(key), copy(other, 5).deps);
+  const a = copy(api, 1);
+  const deps: FirstOpenDeps = { ...a.deps, activate: async () => {
+    api.rec.set(address, other.rec.get(address)!); // another copy's binding became the live one
+    return 'conflict';
+  } };
+  const out = await firstOpen(input(key), deps);
+  assert.equal(out.outcome, 'elsewhere');
+  assert.deepEqual(out.secret, key);
+  assert.deepEqual(a.kept, [v2(1), key], 'kept as version 2, then sealed again as version 1');
+});
+
+test('a seed made while storage is already version 2 is still kept', async () => {
+  const api = fakeApi();
+  const a = copy(api, 1);
+  const out = await firstOpen(input(key, { sealed: 2 }), a.deps);
+  assert.equal(out.outcome, 'ready');
+  assert.deepEqual(a.kept, [v2(1)]);
+});
+
+test('a seed that cannot be kept is zeroed', async () => {
+  const api = fakeApi();
+  const a = copy(api, 1);
+  let made: Uint8Array | null = null;
+  const deps: FirstOpenDeps = { ...a.deps, keep: async (s) => { made = s; throw new Error('storage full'); } };
+  await assert.rejects(firstOpen(input(key), deps), /storage full/);
+  assert.ok(made && (made as Uint8Array).every((b) => b === 0));
 });
 
 test('a version 2 copy whose own pending claim lost goes back to version 1', async () => {

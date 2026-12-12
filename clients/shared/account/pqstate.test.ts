@@ -15,7 +15,7 @@ function memory(): KeyStore {
 }
 
 /** The traceability API's bindings and both account services, enough for these flows. */
-function world() {
+function world(opts: { activateConflict?: boolean } = {}) {
   const calls: string[] = [];
   let binding: { b: Binding; state: 'pending' | 'active' } | null = null;
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -27,6 +27,7 @@ function world() {
       if (method === 'GET') return binding ? json({ binding: binding.b, state: binding.state, expires_at: 1 }) : json({ error: 'none' }, 404);
       if (url.endsWith('/activate')) {
         if (!binding) return json({ error: 'none' }, 404);
+        if (opts.activateConflict) return json({ error: 'another binding is live' }, 409);
         binding.state = 'active';
         return json({});
       }
@@ -107,4 +108,19 @@ test('a version 1 copy is stale once the account\'s binding is active', async ()
   await startFirstOpen(key(), PASSWORD, elsewhere);
   assert.equal(await staleHere(w.ctx), true);
   assert.equal(await staleHere(elsewhere), false);
+});
+
+test('a back-up whose activation is refused with 409 drops the seed and seals the copy as version 1', async () => {
+  forgetPq();
+  const w = world({ activateConflict: true });
+  await adoptKey(key(), 'a@b.c', PASSWORD, w.ctx.store);
+  updateAccount({ protection: 'enrolled' }, w.ctx.store);
+  await startFirstOpen(key(), PASSWORD, w.ctx);
+  assert.equal(sealedVersion(readAccount(w.ctx.store)!), 2);
+  assert.ok((await requestBackupCode()).ok);
+  const outcome = await finishBackup({ factor: 'totp', answer: '123456' });
+  assert.notEqual(outcome, 'ready');
+  assert.equal(sealedVersion(readAccount(w.ctx.store)!), 1, 'sealed again as version 1');
+  assert.deepEqual(await unlockAccount(readAccount(w.ctx.store)!, PASSWORD), key());
+  assert.equal(pqState().outcome, outcome);
 });

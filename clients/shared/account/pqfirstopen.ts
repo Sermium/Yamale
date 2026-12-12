@@ -83,14 +83,14 @@ export async function firstOpen(input: FirstOpenInput, deps: FirstOpenDeps): Pro
   if (look.state === 'unreachable') return { outcome: 'later', secret };
 
   if (look.state === 'active') {
-    if (!mine(look.binding, secret)) return { outcome: 'elsewhere', secret };
+    if (!mine(look.binding, secret)) return parsed.version === 2 ? lost(input, deps) : { outcome: 'elsewhere', secret };
     // A version 2 secret that arrived some other way than this app's copy.
     if (input.sealed !== 2 && deps.keep) await deps.keep(secret);
     return { outcome: 'ready', secret };
   }
 
   if (look.state === 'pending') {
-    if (!mine(look.binding, secret)) return { outcome: 'waiting', secret };
+    if (!mine(look.binding, secret)) return parsed.version === 2 ? lost(input, deps) : { outcome: 'waiting', secret };
     // This copy's own earlier claim: claiming it again renews it.
     const renewed = await deps.claim(secret, signBinding(parsed.key, parsed.seed!));
     if (renewed === 'conflict') return lost(input, deps);
@@ -118,15 +118,27 @@ export async function firstOpen(input: FirstOpenInput, deps: FirstOpenDeps): Pro
     if (made) next.fill(0);
     return { outcome: 'later', secret };
   }
-  if (input.sealed !== 2) await deps.keep(next);
+  // A seed just made is always kept: another tab may already have sealed
+  // storage as version 2, and this seed would live only in this tab's memory.
+  if (made || input.sealed !== 2) {
+    try {
+      await deps.keep(next);
+    } catch (err) {
+      if (made) next.fill(0);
+      throw err;
+    }
+  }
   return afterClaim(input, deps, next, binding);
 }
 
 /**
- * This copy's own claim lost (409 on renewal): the seed is discarded, the copy
- * sealed again as version 1, and the open behaves as a version 1 one would.
+ * A version 2 copy lost its claim (409 on renewal, another account's active or
+ * pending binding on a look, or 409 on activation): the seed is discarded, the
+ * copy sealed again as version 1, and the open behaves as a version 1 one
+ * would. It cannot loop: the second look holds a version 1 secret, which no
+ * branch above sends back here.
  */
-async function lost(input: FirstOpenInput, deps: FirstOpenDeps): Promise<FirstOpenResult> {
+export async function lost(input: FirstOpenInput, deps: FirstOpenDeps): Promise<FirstOpenResult> {
   const v1 = parseSecret(input.secret).key.slice();
   if (deps.keep) await deps.keep(v1);
   // A version 1 secret has no seed, so this cannot come back here.
@@ -138,7 +150,13 @@ async function afterClaim(input: FirstOpenInput, deps: FirstOpenDeps, secret: Ui
     if (!(await deps.servicesUp())) return { outcome: 'backup-waiting', secret, binding };
     return { outcome: 'backup', secret, binding };
   }
-  return activate(deps, secret, binding);
+  const done = await activate(deps, secret, binding);
+  if (done.outcome === 'elsewhere' && parseSecret(secret).version === 2) {
+    // Activation said a different binding is live: this copy's claim lost.
+    if (secret !== input.secret) secret.fill(0);
+    return lost(input, deps);
+  }
+  return done;
 }
 
 /** Step 5, also run by the app after it has backed the seed up. */

@@ -13,7 +13,7 @@ import { bindingDigest, newPqSeed, type Binding } from '../../sdk/src/pqbinding.
 import { resealBiometrics } from './biometric.ts';
 import { readAccount, resealAccount, sealedVersion, updateAccount, type KeyStore } from './device.ts';
 import { activateBinding, claimBinding, readBinding } from './pqclient.ts';
-import { activate, firstOpen, type FirstOpenDeps, type PqOutcome } from './pqfirstopen.ts';
+import { activate, firstOpen, lost, type FirstOpenDeps, type PqOutcome } from './pqfirstopen.ts';
 import { backUpSecret } from './reset.ts';
 import { startSignIn, type Started } from './signin.ts';
 
@@ -124,8 +124,25 @@ export async function backedUpElsewhere(secret: Uint8Array): Promise<void> {
   const digest = bindingDigest(p.binding);
   if (digest) updateAccount({ pqBackup: digest }, p.ctx.store);
   const done = await activate({ activate: (s, b) => activateBinding(s, b, p.ctx.chainId, p.ctx.fetchImpl ?? fetch) }, p.secret, p.binding);
+  const outcome = done.outcome === 'elsewhere' ? await dropSeed(p) : done.outcome;
   if (done.outcome === 'ready' || done.outcome === 'elsewhere') { p.secret.fill(0); pending = null; }
-  set({ outcome: done.outcome });
+  set({ outcome });
+}
+
+/**
+ * Activation said another binding is live: this copy's seed lost. Seal the
+ * stored copy again as version 1 and look again, as a lost renewal does.
+ */
+async function dropSeed(p: NonNullable<typeof pending>): Promise<PqOutcome> {
+  const account = readAccount(p.ctx.store);
+  if (!account) return 'elsewhere';
+  try {
+    const out = await lost({ address: account.address, secret: p.secret, sealed: 2, enrolled: account.protection === 'enrolled',
+      backedUp: account.pqBackup }, deps(p.ctx, account.address, p.password));
+    return out.outcome;
+  } catch {
+    return 'elsewhere';
+  }
 }
 
 /**
@@ -166,7 +183,8 @@ export async function finishBackup(proof: { factor: string; answer: string; nonc
   const digest = bindingDigest(p.binding);
   if (digest) updateAccount({ pqBackup: digest }, p.ctx.store);
   const done = await activate({ activate: (s, b) => activateBinding(s, b, p.ctx.chainId, f) }, p.secret, p.binding);
+  const outcome = done.outcome === 'elsewhere' ? await dropSeed(p) : done.outcome;
   if (done.outcome === 'ready' || done.outcome === 'elsewhere') { p.secret.fill(0); pending = null; }
-  set({ outcome: done.outcome });
-  return done.outcome;
+  set({ outcome });
+  return outcome;
 }
