@@ -57,7 +57,7 @@
 3. **A fifth format.** The biometric copy (`clients/shared/account/biometric.ts`, used by all three apps) also carries the opened secret, and the spec's table omits it. At "Keep", a `device`-mode copy is sealed again at once; a `prf`-mode copy cannot be without the finger or the face, so biometrics are turned off and the person turns them on again.
 4. **"Sign in with Yamale to bring it here" did not bring anything.** `receiveHandoff` never replaced an app's own stored copy of the same account. The plan makes a handed version 2 copy replace a local version 1 copy of the same address (its flags kept). The accounts page itself only holds what it signed in with, so it now checks whether its copy is version 1 while the binding is active and offers "Sign in again".
 5. **First open without the password.** Biometric and hand-off opens cannot seal a new seed into the device copy, so they only look (and show message 1 if the account was set up elsewhere); the claim waits for the next password open.
-6. **`replacePassword` is private.** The back-up needs it with the current password, so `reset.ts` gains `backUpSecret`. The custodian's `/v1/password` sends its "password changed" email on that call; the plan does not change the custodian's mail, so the person receives that notice although the password is the same.
+6. **`replacePassword` is private.** The back-up needs it with the current password, so `reset.ts` gains `backUpSecret`. The custodian's `/v1/password` sends its "password changed" email on that call; **Owner's decision (2026-12-12): reword it.** Task 3 changes that one notice, outside a reset, to say the password or the account's backup was updated (English and French), with no request flag to choose or skip it.
 7. **The custodian deploy is needed.** `tools/custodian/reset.go` refuses any reset copy but 48 bytes; it is widened to 48 or 81. The recovery service (the same binary) needs the same build when the Pi returns.
 8. **Jewels' index is already no-cache.** `deploy/yamale-us/gate/traceability.conf` has `location = /index.html { expires -1; … }`. Only Pay's `/app/index.html` gets `expires epoch`.
 9. **The vault PUT limit.** One PUT carries a box per member; at 64 KiB a shop of about 38 members would be refused once its boxes are version 2. The limit becomes 256 KiB.
@@ -1503,12 +1503,108 @@ with:
 Run: `cd /d/Sermium/Yamale/Blockchain && export PATH="/c/Program Files/Go/bin:$PATH" && go test ./tools/custodian/ && go vet ./tools/custodian/`
 Expected: `ok  yamale/blockchain/tools/custodian`. (Checked in a scratch copy of the module: the reset tests pass in about 9 s.)
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 5: Write the failing test for the notice's wording (owner's decision, 2026-12-12)**
+
+The first open backs up an enrolled account's seed through `/v1/password`
+with the same password (Task 6, `backUpSecret`), and that route emails
+"your password was changed". The owner chose to reword that one notice so it
+is true for both a password change and a backup. There is deliberately no
+request flag to pick the wording or skip the email, so a real password change
+always alerts the owner. The reset wording (`reset == true`) stays as it is.
+
+In `tools/custodian/reset_test.go`, add after `TestAResetCopyHoldsEitherVersionOfTheSecret`:
+
+```go
+// The notice /v1/password sends covers both a new password and a backup of
+// the account secret under the same password (the post-quantum seed), so it
+// says either; a reset keeps its own wording.
+func TestThePasswordNoticeAlsoCoversABackup(t *testing.T) {
+	at := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	subject, body := passwordChangedEmail("en", at, false)
+	require.Equal(t, "Your Yamale password or account backup was updated", subject)
+	require.Contains(t, body, "The password or the backup of your Yamale account was updated on 2026-12-12 10:00 UTC.")
+	require.Contains(t, body, "If this was not you, contact the platform at once: it can freeze the account.")
+	subject, body = passwordChangedEmail("fr", at, false)
+	require.Equal(t, "Le mot de passe ou la sauvegarde de votre compte Yamale a été mis à jour", subject)
+	require.Contains(t, body, "Le mot de passe ou la sauvegarde de votre compte Yamale a été mis à jour le 2026-12-12 10:00 UTC.")
+	require.Contains(t, body, "Si ce n'est pas vous, contactez la plateforme sans attendre : elle peut geler le compte.")
+	subject, _ = passwordChangedEmail("en", at, true)
+	require.Equal(t, "Your Yamale password was reset", subject)
+	subject, _ = passwordChangedEmail("fr", at, true)
+	require.Equal(t, "Le mot de passe de votre compte Yamale a été réinitialisé", subject)
+}
+```
+
+Run: `cd /d/Sermium/Yamale/Blockchain && export PATH="/c/Program Files/Go/bin:$PATH" && go test ./tools/custodian/ -run TestThePasswordNoticeAlsoCoversABackup`
+Expected: FAIL, the English subject is still `Your Yamale password was changed`.
+
+- [ ] **Step 6: Reword the notice**
+
+In `tools/custodian/reset.go`, replace the whole of `passwordChangedEmail`:
+
+```go
+func passwordChangedEmail(lang string, at time.Time, reset bool) (string, string) {
+	when := at.UTC().Format("2006-01-02 15:04") + " UTC"
+	how := "changed"
+	if reset {
+		how = "reset"
+	}
+	if strings.HasPrefix(lang, "fr") {
+		how = "modifié"
+		if reset {
+			how = "réinitialisé"
+		}
+		return "Le mot de passe de votre compte Yamale a été " + how,
+			"Le mot de passe de votre compte Yamale a été " + how + " le " + when + ".\n\n" +
+				"Si ce n'est pas vous, contactez la plateforme sans attendre : elle peut geler le compte.\n"
+	}
+	return "Your Yamale password was " + how,
+		"The password of your Yamale account was " + how + " on " + when + ".\n\n" +
+			"If this was not you, contact the platform at once: it can freeze the account.\n"
+}
+```
+
+with:
+
+```go
+// passwordChangedEmail is the notice /v1/password sends. Outside a reset the
+// same call also backs up the account secret under the unchanged password (the
+// first open's post-quantum seed), so the notice names both; no request field
+// chooses the wording or skips it, so a real password change always alerts.
+func passwordChangedEmail(lang string, at time.Time, reset bool) (string, string) {
+	when := at.UTC().Format("2006-01-02 15:04") + " UTC"
+	if strings.HasPrefix(lang, "fr") {
+		if reset {
+			return "Le mot de passe de votre compte Yamale a été réinitialisé",
+				"Le mot de passe de votre compte Yamale a été réinitialisé le " + when + ".\n\n" +
+					"Si ce n'est pas vous, contactez la plateforme sans attendre : elle peut geler le compte.\n"
+		}
+		return "Le mot de passe ou la sauvegarde de votre compte Yamale a été mis à jour",
+			"Le mot de passe ou la sauvegarde de votre compte Yamale a été mis à jour le " + when + ".\n\n" +
+				"Si ce n'est pas vous, contactez la plateforme sans attendre : elle peut geler le compte.\n"
+	}
+	if reset {
+		return "Your Yamale password was reset",
+			"The password of your Yamale account was reset on " + when + ".\n\n" +
+				"If this was not you, contact the platform at once: it can freeze the account.\n"
+	}
+	return "Your Yamale password or account backup was updated",
+		"The password or the backup of your Yamale account was updated on " + when + ".\n\n" +
+			"If this was not you, contact the platform at once: it can freeze the account.\n"
+}
+```
+
+- [ ] **Step 7: Run the tests and see them pass**
+
+Run: `cd /d/Sermium/Yamale/Blockchain && export PATH="/c/Program Files/Go/bin:$PATH" && go test ./tools/custodian/ && go vet ./tools/custodian/`
+Expected: `ok  yamale/blockchain/tools/custodian`. If an existing test pinned the old "was changed" wording, update that assertion to the new wording and name it in the report.
+
+- [ ] **Step 8: Commit**
 
 ```bash
 cd /d/Sermium/Yamale/Blockchain
 git add tools/custodian/reset.go tools/custodian/reset_test.go
-git commit -m "custodian: a reset copy is a 48- or 81-byte sealed account secret, so an account secret version 2 (key and post-quantum seed) can be left for a password reset"
+git commit -m "custodian: a reset copy is a 48- or 81-byte sealed account secret, so an account secret version 2 (key and post-quantum seed) can be left for a password reset; the /v1/password notice says the password or the account backup was updated, true for both"
 ```
 
 ---
