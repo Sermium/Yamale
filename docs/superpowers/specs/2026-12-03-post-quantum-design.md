@@ -133,8 +133,9 @@ settings are in `deploy/yamale-us/gate/recovery-tls.conf`.
 
 - **The two halves come from one seed.** The X-Wing key's X25519 half must equal
   `public_key`, so a holder keeps one 32-byte seed rather than two keys.
-- **Chain upgrade.** Not proposed yet: it waits for x/emailpay, so validators
-  upgrade once.
+- **Chain upgrade.** Upgrade `hybrid-viewing-keys`, on its own rather than
+  with x/emailpay (the owner's decision of 2026-12-13). Applied on devnet-2 at
+  height 1,844,531 on 2026-12-13.
 - **Envelopes.** They are off chain. An envelope is version 2 only when at
   least one recipient has registered a hybrid key, which needs the upgrade;
   otherwise it stays version 1.

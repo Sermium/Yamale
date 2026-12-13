@@ -114,7 +114,12 @@ echo "  started; waiting for it to leave $PLAN"
 advanced=0
 for _ in $(seq 1 12); do
   sleep 5
-  h=$(height)
+  # A node still opening its stores does not answer yet, the query fails, and
+  # under pipefail a bare h=$(height) ends the script right here -- which is
+  # what the VM did at hybrid-viewing-keys (2026-12-13): it crossed, but the
+  # watcher exited 1 at the first poll and a node that never came up would
+  # have been left without the rollback below.
+  h=$(height || true)
   if [ -n "$h" ] && [ "$h" -gt "$PLAN" ] 2>/dev/null; then advanced=1; break; fi
 done
 
