@@ -276,3 +276,40 @@ func TestThePerimeterArrivesWithNoGrants(t *testing.T) {
 		}))
 	require.Zero(t, count, "an upgrade must not invent authority; grants come from governance")
 }
+
+// hybrid-viewing-keys adds a field and migrates nothing, so its handler's one
+// job is to read every stored viewing key through the new rule: a key the rule
+// refused would otherwise surface at the next state export, as a genesis that
+// will not validate.
+func TestHybridViewingKeysAcceptsTheKeysAlreadyStored(t *testing.T) {
+	app := newUpgradeTestApp(t)
+	ctx := app.NewUncachedContext(false, cmtproto.Header{Height: 1})
+
+	u := findUpgrade(t, "hybrid-viewing-keys")
+	require.Empty(t, u.StoreUpgrades.Added, "the field lives in x/alias's existing store")
+
+	classical := make([]byte, aliastypes.ViewingKeyLength)
+	classical[0] = 9 // the X25519 base point: a valid, non-low-order key
+	key := aliastypes.ViewingKey{Address: "yml1classical", Version: 1, PublicKey: classical, RegisteredAtHeight: 1}
+	require.NoError(t, app.AliasKeeper.ViewingKeys.Set(ctx, collections.Join(key.Address, key.Version), key))
+
+	_, err := u.Handler(ctx, app, app.ModuleManager.GetVersionMap())
+	require.NoError(t, err, "a classical key registered before hybrid keys existed must still pass")
+}
+
+// And it refuses a store holding a key the new rule rejects, rather than
+// leaving it for an export to find.
+func TestHybridViewingKeysRefusesAStoredKeyTheRuleRejects(t *testing.T) {
+	app := newUpgradeTestApp(t)
+	ctx := app.NewUncachedContext(false, cmtproto.Header{Height: 1})
+
+	classical := make([]byte, aliastypes.ViewingKeyLength)
+	classical[0] = 9
+	bad := aliastypes.ViewingKey{Address: "yml1mismatched", Version: 1, PublicKey: classical,
+		XwingPublicKey: make([]byte, 5), RegisteredAtHeight: 1}
+	require.NoError(t, app.AliasKeeper.ViewingKeys.Set(ctx, collections.Join(bad.Address, bad.Version), bad))
+
+	_, err := findUpgrade(t, "hybrid-viewing-keys").Handler(ctx, app, app.ModuleManager.GetVersionMap())
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "yml1mismatched/1")
+}

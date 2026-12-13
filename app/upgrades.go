@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"cosmossdk.io/collections"
 	storetypes "cosmossdk.io/store/types"
 	upgradetypes "cosmossdk.io/x/upgrade/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -360,6 +361,57 @@ var upgrades = slices.Concat([]Upgrade{
 					"past max_hold_cycles; governance may abandon one, which releases collateral and "+
 					"edits no obligation",
 				"defaults", "both are zero, so nothing changes on this chain until a proposal sets them",
+			)
+			return vm, nil
+		},
+	},
+	{
+		// Post-quantum step 2: a viewing key may carry its X-Wing hybrid form.
+		//
+		// MsgRegisterViewingKey gains field 7, xwing_public_key, whose X25519
+		// half must be the classical key it is registered with. An old binary
+		// does not know the field and rejects a transaction carrying it, while
+		// this one accepts it, so the change takes a halt even though nothing
+		// is migrated. Envelope version 2 (x/paymsg) is checked only off chain,
+		// where payloads are stored; the chain records their hashes and nothing
+		// else, so it needs nothing here.
+		//
+		// NO STORE UPGRADE and NO CONSENSUS VERSION BUMP. The field lives in the
+		// existing ViewingKey record under x/alias's existing store, every key
+		// already registered decodes with it empty, and an empty one is a
+		// classical key exactly as before.
+		//
+		// The handler still reads every stored key through the new rule. Genesis
+		// validation now runs ValidateHybridViewingKey on each one, so a key the
+		// rule refused would surface only at the next state export, as a genesis
+		// that will not validate. Refusing the upgrade here is the cheaper place
+		// to learn that.
+		//
+		// Shipped on its own on 2026-12-13 by the owner's decision, rather than
+		// with x/emailpay as planned on 2026-12-04.
+		Name: "hybrid-viewing-keys",
+		Handler: func(ctx sdk.Context, app *App, fromVM module.VersionMap) (module.VersionMap, error) {
+			vm, err := app.ModuleManager.RunMigrations(ctx, app.Configurator(), fromVM)
+			if err != nil {
+				return nil, err
+			}
+			keys := 0
+			if err := app.AliasKeeper.ViewingKeys.Walk(ctx, nil,
+				func(_ collections.Pair[string, uint64], k aliastypes.ViewingKey) (bool, error) {
+					keys++
+					if err := aliastypes.ValidateHybridViewingKey(k.PublicKey, k.XwingPublicKey); err != nil {
+						return true, fmt.Errorf("viewing key %s/%d: %w", k.Address, k.Version, err)
+					}
+					return false, nil
+				},
+			); err != nil {
+				return nil, fmt.Errorf("reading the viewing keys before hybrid keys arrive: %w", err)
+			}
+			ctx.Logger().Info(
+				"viewing keys may now carry their post-quantum hybrid form",
+				"field", "MsgRegisterViewingKey.xwing_public_key, 1,216 bytes of X-Wing whose X25519 half "+
+					"must be the classical key; optional, and a key without it is classical as before",
+				"existing", fmt.Sprintf("%d stored viewing key(s) checked against the new rule", keys),
 			)
 			return vm, nil
 		},
