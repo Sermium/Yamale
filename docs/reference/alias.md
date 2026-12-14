@@ -38,11 +38,9 @@ Signed by the `signer` field.
 
 MsgBindPQKeys binds the signer's address to its post-quantum keys.
 
-The chain checks that the secp256k1 key hashes to the signer, that both signatures verify over the binding message, and that every length is exact, and refuses the message otherwise. The signer is the account being bound: nobody can bind keys to an address on its behalf, which is the point.
+The chain checks that the secp256k1 key hashes to the signer, that both signatures verify over the binding message, and that every length is exact, and refuses the message otherwise. The signer is the account being bound: nobody can bind keys to an address on its behalf, which is the point. What happens to an address already bound is on the BindPQKeys rpc.
 
-First write wins. An address that is already bound is refused with "this address already has post-quantum keys bound; only governance can clear them", except when the message carries the same keys, which succeeds with already_bound set. See MsgClearPQBinding.
-
-First write wins: an address that already has a binding is refused unless the keys are identical, in which case the message succeeds and says so, so a client that lost the response can safely send it again. Replacing a binding is governance's act (MsgClearPQBinding), never the owner's.
+First write wins: an address that already has a binding is refused ("this address already has post-quantum keys bound; only governance can clear them") unless the keys are identical, in which case the message succeeds with already_bound set, so a client that lost the response can safely send it again. Replacing a binding is governance's act (MsgClearPQBinding), never the owner's.
 
 | Field | Type | Description |
 | --- | --- | --- |

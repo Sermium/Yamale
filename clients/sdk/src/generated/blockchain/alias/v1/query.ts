@@ -170,22 +170,27 @@ export interface QueryViewingKeysResponse {
 
 /** QueryPQBindingRequest asks for one account's binding. */
 export interface QueryPQBindingRequest {
+  /** address is the account whose binding is wanted. */
   address: string;
 }
 
 /** QueryPQBindingResponse carries the binding. */
 export interface QueryPQBindingResponse {
+  /** binding is the record as the chain verified and stored it. */
   binding: PQBinding | undefined;
 }
 
 /** QueryPQBindingsRequest pages through every binding. */
 export interface QueryPQBindingsRequest {
+  /** pagination selects the page; bindings come in address order. */
   pagination: PageRequest | undefined;
 }
 
 /** QueryPQBindingsResponse is one page of bindings. */
 export interface QueryPQBindingsResponse {
+  /** bindings are this page of records. */
   bindings: PQBinding[];
+  /** pagination carries the next key and, when asked, the total. */
   pagination: PageResponse | undefined;
 }
 

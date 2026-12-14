@@ -1210,11 +1210,7 @@ var xxx_messageInfo_MsgRevokeRoleResponse proto.InternalMessageInfo
 // signatures verify over the binding message, and that every length is exact,
 // and refuses the message otherwise. The signer is the account being bound:
 // nobody can bind keys to an address on its behalf, which is the point.
-//
-// First write wins. An address that is already bound is refused with "this
-// address already has post-quantum keys bound; only governance can clear
-// them", except when the message carries the same keys, which succeeds with
-// already_bound set. See MsgClearPQBinding.
+// What happens to an address already bound is on the BindPQKeys rpc.
 type MsgBindPQKeys struct {
 	// signer is the account being bound.
 	Signer string `protobuf:"bytes,1,opt,name=signer,proto3" json:"signer,omitempty"`
@@ -1746,10 +1742,12 @@ type MsgClient interface {
 	RevokeRole(ctx context.Context, in *MsgRevokeRole, opts ...grpc.CallOption) (*MsgRevokeRoleResponse, error)
 	// BindPQKeys records the sender's post-quantum keys against their address.
 	//
-	// First write wins: an address that already has a binding is refused unless
-	// the keys are identical, in which case the message succeeds and says so, so
-	// a client that lost the response can safely send it again. Replacing a
-	// binding is governance's act (MsgClearPQBinding), never the owner's.
+	// First write wins: an address that already has a binding is refused ("this
+	// address already has post-quantum keys bound; only governance can clear
+	// them") unless the keys are identical, in which case the message succeeds
+	// with already_bound set, so a client that lost the response can safely send
+	// it again. Replacing a binding is governance's act (MsgClearPQBinding), never
+	// the owner's.
 	BindPQKeys(ctx context.Context, in *MsgBindPQKeys, opts ...grpc.CallOption) (*MsgBindPQKeysResponse, error)
 	// ClearPQBinding removes an account's binding. Governance only.
 	ClearPQBinding(ctx context.Context, in *MsgClearPQBinding, opts ...grpc.CallOption) (*MsgClearPQBindingResponse, error)
@@ -1897,10 +1895,12 @@ type MsgServer interface {
 	RevokeRole(context.Context, *MsgRevokeRole) (*MsgRevokeRoleResponse, error)
 	// BindPQKeys records the sender's post-quantum keys against their address.
 	//
-	// First write wins: an address that already has a binding is refused unless
-	// the keys are identical, in which case the message succeeds and says so, so
-	// a client that lost the response can safely send it again. Replacing a
-	// binding is governance's act (MsgClearPQBinding), never the owner's.
+	// First write wins: an address that already has a binding is refused ("this
+	// address already has post-quantum keys bound; only governance can clear
+	// them") unless the keys are identical, in which case the message succeeds
+	// with already_bound set, so a client that lost the response can safely send
+	// it again. Replacing a binding is governance's act (MsgClearPQBinding), never
+	// the owner's.
 	BindPQKeys(context.Context, *MsgBindPQKeys) (*MsgBindPQKeysResponse, error)
 	// ClearPQBinding removes an account's binding. Governance only.
 	ClearPQBinding(context.Context, *MsgClearPQBinding) (*MsgClearPQBindingResponse, error)
