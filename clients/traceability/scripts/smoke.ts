@@ -16,6 +16,8 @@ import {
 import {
   feeAllowanceExists, findByInscription, jewelsHeldBy, offersAddressedTo, readJewel, readJewelers, roleOf,
 } from '../../sdk/src/jewelreads.ts';
+import { secretV2 } from '../../sdk/src/accountsecret.ts';
+import { bindingDigest, newPqSeed, signBinding } from '../../sdk/src/pqbinding.ts';
 import { sha256Hex, signedHeaders } from '../../sdk/src/traceabilityauth.ts';
 import { ChainSigner, type EncodeObject, type SubmitResult } from '../../sdk/src/signing.ts';
 
@@ -61,10 +63,33 @@ function eventValue(r: SubmitResult, type: string, key: string): string {
   return '';
 }
 
-async function upload(key: Uint8Array, bytes: Uint8Array): Promise<string | null> {
+/**
+ * The API wants an ML-DSA-65 signature beside the secp256k1 one, by the key in
+ * the address's binding. A throwaway account gets a fresh seed, a version 2
+ * secret, and claims its binding before its first signed request.
+ */
+async function openAccount(key: Uint8Array): Promise<Uint8Array> {
+  const seed = newPqSeed();
+  const secret = secretV2(key, seed);
+  const binding = signBinding(key, seed);
+  const digest = bindingDigest(binding);
+  let status = 0;
+  if (digest) {
+    const res = await fetch(`${API}/v1/pq/binding`, {
+      method: 'POST',
+      headers: { ...signedHeaders(secret, 'pq-claim', CHAIN, `${addr(key)}.${digest}`), 'Content-Type': 'application/json' },
+      body: JSON.stringify(binding),
+    }).catch(() => null);
+    status = res?.status ?? 0;
+  }
+  check(`the binding of ${addr(key)} is claimed`, status >= 200 && status < 300, `HTTP ${status}`);
+  return secret;
+}
+
+async function upload(secret: Uint8Array, bytes: Uint8Array): Promise<string | null> {
   const hash = sha256Hex(bytes);
   try {
-    const res = await fetch(`${API}/v1/files`, { method: 'POST', headers: signedHeaders(key, 'file', CHAIN, hash), body: bytes });
+    const res = await fetch(`${API}/v1/files`, { method: 'POST', headers: signedHeaders(secret, 'file', CHAIN, hash), body: bytes });
     const body = await res.json().catch(() => ({}));
     return res.status === 201 && body.hash === hash ? hash : null;
   } catch {
@@ -72,8 +97,8 @@ async function upload(key: Uint8Array, bytes: Uint8Array): Promise<string | null
   }
 }
 
-async function sponsor(key: Uint8Array): Promise<{ status: number; body: any }> {
-  const res = await fetch(`${API}/v1/sponsor`, { method: 'POST', headers: signedHeaders(key, 'sponsor', CHAIN, addr(key)) });
+async function sponsor(key: Uint8Array, secret: Uint8Array): Promise<{ status: number; body: any }> {
+  const res = await fetch(`${API}/v1/sponsor`, { method: 'POST', headers: signedHeaders(secret, 'sponsor', CHAIN, addr(key)) });
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
 
@@ -101,7 +126,8 @@ const jewelerId = role?.jeweler.id ?? '1';
 
 console.log('2  files');
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Array<number>(64).fill(7)]);
-const photo = await upload(staff, png);
+const staffSecret = await openAccount(staff);
+const photo = await upload(staffSecret, png);
 check('a photo is stored under its fingerprint', photo !== null);
 if (photo === null) stop('no photo, so nothing after this can be tried');
 const code = `SMOKE-${Math.floor(Date.now() / 1000)}`;
@@ -110,7 +136,7 @@ const record = new TextEncoder().encode(JSON.stringify({
   version: 1, jewelerId, inscription: normalised, title: 'Smoke ring', metal: 'silver', weightGrams: '1', stones: [],
   origin: { workshop: 'Dakar', stoneSource: '', labCertificate: '' }, photos: [photo], createdAt: new Date().toISOString(),
 }));
-const recordHash = await upload(staff, record);
+const recordHash = await upload(staffSecret, record);
 check('the record is stored under its fingerprint', recordHash !== null);
 if (recordHash === null) stop('no record, so nothing after this can be tried');
 
@@ -124,10 +150,11 @@ check('the engraved code finds it', found.ok && found.value.some((j) => j.id ===
 
 console.log('4  sponsorship');
 const buyer = secp256k1.utils.randomPrivateKey();
-const first = await sponsor(buyer);
+const buyerSecret = await openAccount(buyer);
+const first = await sponsor(buyer, buyerSecret);
 check('a new account is sponsored', first.status === 200 && first.body.granted === true, JSON.stringify(first.body));
 const granter = String(first.body.granter);
-const repeat = await sponsor(buyer);
+const repeat = await sponsor(buyer, buyerSecret);
 check('only once', repeat.status === 200 && repeat.body.already === true, JSON.stringify(repeat.body));
 
 console.log('5  a claim by link');
@@ -156,7 +183,7 @@ check('one use is recorded', view.ok && view.value.benefits.find((b) => b.id ===
 
 console.log('7  a resale found by tx_search');
 const next = secp256k1.utils.randomPrivateKey();
-check('a second account is sponsored', (await sponsor(next)).status === 200);
+check('a second account is sponsored', (await sponsor(next, await openAccount(next))).status === 200);
 const toNext = await send(buyer, [offerJewelToAccount(addr(buyer), jewelId, addr(next))], granter);
 check('the buyer offered it to the second account', toNext.succeeded, rawOf(toNext));
 let seen = false;

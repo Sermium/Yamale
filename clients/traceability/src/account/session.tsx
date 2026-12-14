@@ -87,6 +87,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // closure the value from the render it was created in.
   const sponsorRef = useRef<string | null>(null);
   const key = useRef<Uint8Array | null>(null);
+  // The first open in flight. Every signed request needs the account's binding
+  // (the API refuses one without), and a new account's binding is claimed there.
+  const firstOpenRef = useRef<Promise<void>>(Promise.resolve());
   const timer = useRef<number | undefined>(undefined);
 
   useEffect(() => { sponsorInfo().then((g) => { sponsorRef.current = g; setSponsor(g); }); }, []);
@@ -137,7 +140,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // the new secret replaces the one held, and the copy on this device was
   // already sealed again by pqstate.
   const firstOpen = useCallback((opened: Uint8Array, password: string, fresh = false) => {
-    void startFirstOpen(opened, password, pqContext(), { fresh }).then((next) => {
+    firstOpenRef.current = startFirstOpen(opened, password, pqContext(), { fresh }).then((next) => {
       if (next !== opened) {
         if (key.current === opened) { key.current = next; opened.fill(0); } else next.fill(0);
       }
@@ -168,9 +171,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const ensureSponsored = useCallback(async () => {
     const current = readAccount();
-    const k = held();
-    if (!current || !k) return 'refused' as const;
+    if (!current || !held()) return 'refused' as const;
     if (current.sponsored && (current.sponsorList ?? 1) >= SPONSOR_LIST) return 'sponsored' as const;
+    // The binding is claimed before the first signed request. A secret that is
+    // still version 1 once the first open is over has none (no network, or
+    // another copy's key won): the API would refuse the request, so none is sent.
+    await firstOpenRef.current;
+    const k = held();
+    if (!k) return 'refused' as const;
+    if (k.length === 32) return 'unavailable' as const;
     const out = await requestSponsorship(k, current.address, CHAIN_ID);
     if (out.ok) {
       setAccount(updateAccount({ sponsored: true, sponsorList: SPONSOR_LIST }));

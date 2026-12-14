@@ -106,11 +106,11 @@ export async function sponsorInfo(): Promise<string | null> {
   }
 }
 
-export async function requestSponsorship(key: Uint8Array, address: string, chainId: string):
+export async function requestSponsorship(secret: Uint8Array, address: string, chainId: string):
   Promise<{ ok: true; granter: string } | { ok: false; status: number; error: string }> {
   try {
     const res = await fetch(`${API}/v1/sponsor`, {
-      method: 'POST', headers: signedHeaders(key, 'sponsor', chainId, address),
+      method: 'POST', headers: signedHeaders(secret, 'sponsor', chainId, address),
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) return { ok: false, status: res.status, error: String(body.error ?? '') };
@@ -125,12 +125,12 @@ export async function requestSponsorship(key: Uint8Array, address: string, chain
  * member's key at once and the key is kept by nobody. A 503 means the API is
  * busy with other uploads and says nothing about this file: retry it.
  */
-export async function uploadFile(key: Uint8Array, bytes: Uint8Array, chainId: string):
+export async function uploadFile(secret: Uint8Array, bytes: Uint8Array, chainId: string):
   Promise<{ ok: true; hash: string } | { ok: false; status: number; error: string }> {
   const hash = sha256Hex(bytes);
   try {
     const res = await fetch(`${API}/v1/files`, {
-      method: 'POST', headers: signedHeaders(key, 'file', chainId, hash), body: bytes as Uint8Array<ArrayBuffer>,
+      method: 'POST', headers: signedHeaders(secret, 'file', chainId, hash), body: bytes as Uint8Array<ArrayBuffer>,
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) return { ok: false, status: res.status, error: String(body.error ?? '') };
@@ -141,11 +141,11 @@ export async function uploadFile(key: Uint8Array, bytes: Uint8Array, chainId: st
   }
 }
 
-async function signedSend(method: 'PUT' | 'POST', path: string, key: Uint8Array, purpose: TraceabilityPurpose,
+async function signedSend(method: 'PUT' | 'POST', path: string, secret: Uint8Array, purpose: TraceabilityPurpose,
   subject: string, body: Uint8Array, chainId: string): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
   try {
     const res = await fetch(`${API}${path}`, {
-      method, headers: { ...signedHeaders(key, purpose, chainId, subject), 'Content-Type': 'application/json' },
+      method, headers: { ...signedHeaders(secret, purpose, chainId, subject), 'Content-Type': 'application/json' },
       body: body as Uint8Array<ArrayBuffer>,
     });
     if (res.ok) return { ok: true };
@@ -157,12 +157,12 @@ async function signedSend(method: 'PUT' | 'POST', path: string, key: Uint8Array,
 }
 
 /** The jeweler's look, signed by its business account. The logo must already be stored. */
-export function saveProfile(key: Uint8Array, jewelerId: string, profile: JewelerProfile, chainId: string) {
+export function saveProfile(secret: Uint8Array, jewelerId: string, profile: JewelerProfile, chainId: string) {
   const contact = safeContactForSave(profile.contact);
   const body = new TextEncoder().encode(JSON.stringify({
     logo: profile.logo, colour: profile.colour, accent: profile.accent, ...(contact ? { contact } : {}),
   }));
-  return signedSend('PUT', `/v1/jewelers/${jewelerId}/profile`, key, 'profile', `${jewelerId}.${sha256Hex(body)}`, body, chainId);
+  return signedSend('PUT', `/v1/jewelers/${jewelerId}/profile`, secret, 'profile', `${jewelerId}.${sha256Hex(body)}`, body, chainId);
 }
 
 /** What the shop typed, trimmed, empty fields left out; the API refuses what is malformed and says why. */
@@ -204,11 +204,11 @@ export interface Application {
 }
 
 /** An application, signed by the account that will be the business. It admits nobody. */
-export function submitApplication(key: Uint8Array, a: Application, chainId: string) {
+export function submitApplication(secret: Uint8Array, a: Application, chainId: string) {
   const body = new TextEncoder().encode(JSON.stringify({
     business: a.business, name: a.name, contact: a.contact, email: a.email, phone: a.phone, country: a.country, message: a.message,
   }));
-  return signedSend('POST', '/v1/applications', key, 'application', sha256Hex(body), body, chainId);
+  return signedSend('POST', '/v1/applications', secret, 'application', sha256Hex(body), body, chainId);
 }
 
 export type ApiResult<T> = { ok: true; value: T } | { ok: false; status: number; error: string; code: string };
@@ -239,28 +239,28 @@ async function apiCall<T>(path: string, init: RequestInit, read: (res: Response)
 const utf8 = new TextEncoder();
 const json = (res: Response) => res.json();
 
-export function readCatalogue(key: Uint8Array, jewelerId: string, chainId: string): Promise<ApiResult<Catalogue>> {
-  return apiCall('/v1/catalogue', { headers: signedHeaders(key, 'catalogue-read', chainId, jewelerId) }, json);
+export function readCatalogue(secret: Uint8Array, jewelerId: string, chainId: string): Promise<ApiResult<Catalogue>> {
+  return apiCall('/v1/catalogue', { headers: signedHeaders(secret, 'catalogue-read', chainId, jewelerId) }, json);
 }
 
-export function startImport(key: Uint8Array, origin: string, chainId: string): Promise<ApiResult<ImportJob>> {
+export function startImport(secret: Uint8Array, origin: string, chainId: string): Promise<ApiResult<ImportJob>> {
   const body = utf8.encode(JSON.stringify({ origin }));
   return apiCall('/v1/catalogue/import', {
-    method: 'POST', headers: { ...signedHeaders(key, 'catalogue-import', chainId, sha256Hex(utf8.encode(origin))), 'Content-Type': 'application/json' },
+    method: 'POST', headers: { ...signedHeaders(secret, 'catalogue-import', chainId, sha256Hex(utf8.encode(origin))), 'Content-Type': 'application/json' },
     body: body as Uint8Array<ArrayBuffer>,
   }, json);
 }
 
-export function saveDesign(key: Uint8Array, d: Design, title: string, fields: DesignFields, chainId: string): Promise<ApiResult<Design>> {
+export function saveDesign(secret: Uint8Array, d: Design, title: string, fields: DesignFields, chainId: string): Promise<ApiResult<Design>> {
   const body = utf8.encode(JSON.stringify({ title, fields: { metal: fields.metal, weightGrams: fields.weightGrams, stones: fields.stones } }));
   return apiCall(`/v1/catalogue/designs/${d.id}`, {
-    method: 'PUT', headers: { ...signedHeaders(key, 'design-save', chainId, sha256Hex(new Uint8Array([...utf8.encode(`${d.key}:`), ...body]))), 'Content-Type': 'application/json' },
+    method: 'PUT', headers: { ...signedHeaders(secret, 'design-save', chainId, sha256Hex(new Uint8Array([...utf8.encode(`${d.key}:`), ...body]))), 'Content-Type': 'application/json' },
     body: body as Uint8Array<ArrayBuffer>,
   }, json);
 }
 
 /** The subject binds the key, the website text that was checked, and every byte of the confirmation. */
-export function confirmDesign(key: Uint8Array, d: Design, c: { title: string; fields: DesignFields; photos: string[] }, chainId: string): Promise<ApiResult<Design>> {
+export function confirmDesign(secret: Uint8Array, d: Design, c: { title: string; fields: DesignFields; photos: string[] }, chainId: string): Promise<ApiResult<Design>> {
   const body = utf8.encode(JSON.stringify({
     sourceHash: d.sourceHash, title: c.title,
     fields: { metal: c.fields.metal, weightGrams: c.fields.weightGrams, stones: c.fields.stones },
@@ -271,28 +271,28 @@ export function confirmDesign(key: Uint8Array, d: Design, c: { title: string; fi
   signed.set(prefix);
   signed.set(body, prefix.length);
   return apiCall(`/v1/catalogue/designs/${d.id}/confirm`, {
-    method: 'POST', headers: { ...signedHeaders(key, 'design-confirm', chainId, sha256Hex(signed)), 'Content-Type': 'application/json' },
+    method: 'POST', headers: { ...signedHeaders(secret, 'design-confirm', chainId, sha256Hex(signed)), 'Content-Type': 'application/json' },
     body: body as Uint8Array<ArrayBuffer>,
   }, json);
 }
 
-export function fetchDesignImage(key: Uint8Array, jewelerId: string, id: string, n: number, chainId: string): Promise<ApiResult<Blob>> {
-  return apiCall(`/v1/catalogue/designs/${id}/images/${n}`, { headers: signedHeaders(key, 'catalogue-read', chainId, jewelerId) }, (res) => res.blob());
+export function fetchDesignImage(secret: Uint8Array, jewelerId: string, id: string, n: number, chainId: string): Promise<ApiResult<Blob>> {
+  return apiCall(`/v1/catalogue/designs/${id}/images/${n}`, { headers: signedHeaders(secret, 'catalogue-read', chainId, jewelerId) }, (res) => res.blob());
 }
 
 /* ------------------------------------------------------------ card vault */
 
 /** The shop's card vault as this member may see it: its own boxes, who holds each card, and the members' keys. */
-export function readVault(key: Uint8Array, jewelerId: string, chainId: string): Promise<ApiResult<VaultRead>> {
-  return apiCall('/v1/cardvault', { headers: signedHeaders(key, 'cardvault-read', chainId, jewelerId) }, json);
+export function readVault(secret: Uint8Array, jewelerId: string, chainId: string): Promise<ApiResult<VaultRead>> {
+  return apiCall('/v1/cardvault', { headers: signedHeaders(secret, 'cardvault-read', chainId, jewelerId) }, json);
 }
 
 /** Boxes for one card. The signature covers the jeweler, the piece and the exact body. */
-export function putVault(key: Uint8Array, jewelerId: string, jewelId: string,
+export function putVault(secret: Uint8Array, jewelerId: string, jewelId: string,
   body: { card_key: string; boxes: Record<string, string> }, chainId: string) {
   const bytes = utf8.encode(JSON.stringify(body));
   const subject = sha256Hex(concatBytes(utf8.encode(`${jewelerId}:${jewelId}:`), bytes));
-  return signedSend('PUT', `/v1/cardvault/${jewelId}`, key, 'cardvault-put', subject, bytes, chainId);
+  return signedSend('PUT', `/v1/cardvault/${jewelId}`, secret, 'cardvault-put', subject, bytes, chainId);
 }
 
 function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
