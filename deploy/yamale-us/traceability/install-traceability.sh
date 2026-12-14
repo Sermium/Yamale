@@ -18,6 +18,11 @@
 # serving the old one. The previous tree is copied aside first.
 set -euo pipefail
 HOST="${TRACEABILITY_HOST:-yamale-us}"
+# Requests to the API carry an ML-DSA-65 signature beside the secp256k1 one
+# (post-quantum step 4 part 3). PQ_SIGNATURES=optional is only for a rollout:
+# it lets unsigned requests through while the apps that sign are deployed.
+PQ_SIGNATURES="${PQ_SIGNATURES:-required}"
+case "$PQ_SIGNATURES" in required|optional) ;; *) echo "PQ_SIGNATURES must be required or optional" >&2; exit 2 ;; esac
 cd "$(dirname "$0")/../../.."
 
 DO_API=0; DO_APP=0
@@ -64,7 +69,7 @@ if [ $DO_API = 1 ]; then
   cp scripts/devnet/jewel-lib.sh scripts/devnet/traceability-admit.sh deploy/yamale-us/traceability/jewel-admit deploy/yamale-us/traceability/pq-binding-clear "$T/"
 fi
 
-tar czf - -C "$T" . | ssh "$HOST" "API=$DO_API;APP=$DO_APP;"'set -euo pipefail
+tar czf - -C "$T" . | ssh "$HOST" "API=$DO_API;APP=$DO_APP;PQ_SIGNATURES=$PQ_SIGNATURES;"'set -euo pipefail
 S=$(mktemp -d); trap "rm -r \"\$S\"" EXIT
 tar xzf - -C "$S"
 BIN=/opt/yamale/bin/blockchaind
@@ -171,7 +176,7 @@ Wants=network-online.target
 [Service]
 User=yamale-traceability
 Group=yamale-traceability
-ExecStart=/opt/yamale/bin/yamale-traceabilityapi --listen 127.0.0.1:8095 --dir /var/lib/yamale-traceability --rest http://127.0.0.1:1317 --chain-id yamale-devnet-2 --bin /opt/yamale/bin/blockchaind --from traceability-sponsor --home /opt/yamale/traceability --keyring-backend test --node tcp://127.0.0.1:26657 --sponsor 2000000uyml --sponsor-for 8760h --fees 0uyml --sponsor-daily 200 --sponsor-floor 10000000uyml --welcome 10000000000uusdc --onboard${SMTP_FLAG}${LOOKUP_FLAG} --operator-token-file /etc/yamale/traceability-operator-token${DRAFT_FLAGS}
+ExecStart=/opt/yamale/bin/yamale-traceabilityapi --listen 127.0.0.1:8095 --dir /var/lib/yamale-traceability --rest http://127.0.0.1:1317 --chain-id yamale-devnet-2 --bin /opt/yamale/bin/blockchaind --from traceability-sponsor --home /opt/yamale/traceability --keyring-backend test --node tcp://127.0.0.1:26657 --sponsor 2000000uyml --sponsor-for 8760h --fees 0uyml --sponsor-daily 200 --sponsor-floor 10000000uyml --welcome 10000000000uusdc --onboard${SMTP_FLAG}${LOOKUP_FLAG} --operator-token-file /etc/yamale/traceability-operator-token --pq-signatures=${PQ_SIGNATURES}${DRAFT_FLAGS}
 Restart=always
 RestartSec=5
 MemoryMax=256M

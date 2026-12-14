@@ -41,6 +41,12 @@ ExecStart=/opt/yamale/bin/yamale-custodian \
 # CUSTODIAN_EXTRA carries the sign-in flags, which differ per host:
 #   both:          --signin-code-key-file /etc/yamale/<role>.signin-key
 #   custodian only: --smtp-config /etc/yamale/custodian-smtp.conf
+# and the post-quantum flags (step 4 part 3), which every host needs: a deposit,
+# a status read, a cancel and a password change carry an ML-DSA-65 signature,
+# checked against the account's binding held by the traceability API.
+#   custodian (yamale-us): --pq-signatures=required --pq-binding-url http://127.0.0.1:8095
+#   recovery (the Pi):     --pq-signatures=required --pq-binding-url https://accounts.yamaletech.com/api/accounts
+# Required is the default, and it refuses to start without --pq-binding-url.
 # Unbraced on purpose: systemd splits $VAR into words and drops it when empty,
 # where ${VAR} would pass one argument, empty or not.
 
