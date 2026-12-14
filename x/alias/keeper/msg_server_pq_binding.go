@@ -83,6 +83,11 @@ func (k msgServer) BindPQKeys(ctx context.Context, msg *types.MsgBindPQKeys) (*t
 //
 // A missing binding is an error rather than a no-op, so a proposal naming the
 // wrong address fails visibly instead of passing having done nothing.
+//
+// The address is looked up in its canonical form: bindings are keyed by the
+// signer's address as the chain encodes it, and a proposal may spell the same
+// account another way (bech32 in capitals), which must not read as "no
+// binding".
 func (k msgServer) ClearPQBinding(ctx context.Context, msg *types.MsgClearPQBinding) (*types.MsgClearPQBindingResponse, error) {
 	if err := k.assertAuthority(msg.Authority); err != nil {
 		return nil, err
@@ -91,24 +96,29 @@ func (k msgServer) ClearPQBinding(ctx context.Context, msg *types.MsgClearPQBind
 		return nil, errorsmod.Wrapf(sdkerrors.ErrInvalidRequest,
 			"the reason is %d bytes; at most %d are recorded", len(msg.Reason), types.MaxPQClearReasonLength)
 	}
-	if _, err := k.addressCodec.StringToBytes(msg.Address); err != nil {
-		return nil, errorsmod.Wrap(err, "invalid address")
+	raw, err := k.addressCodec.StringToBytes(msg.Address)
+	if err != nil {
+		return nil, errorsmod.Wrapf(sdkerrors.ErrInvalidAddress, "address %q: %s", msg.Address, err)
+	}
+	address, err := k.addressCodec.BytesToString(raw)
+	if err != nil {
+		return nil, errorsmod.Wrapf(sdkerrors.ErrInvalidAddress, "address %q: %s", msg.Address, err)
 	}
 
-	existing, err := k.PQBindings.Get(ctx, msg.Address)
+	existing, err := k.PQBindings.Get(ctx, address)
 	switch {
 	case errors.Is(err, collections.ErrNotFound):
-		return nil, errorsmod.Wrapf(types.ErrPQBindingNotFound, "%s", msg.Address)
+		return nil, errorsmod.Wrapf(types.ErrPQBindingNotFound, "%s", address)
 	case err != nil:
 		return nil, err
 	}
-	if err := k.PQBindings.Remove(ctx, msg.Address); err != nil {
+	if err := k.PQBindings.Remove(ctx, address); err != nil {
 		return nil, err
 	}
 
 	sdk.UnwrapSDKContext(ctx).EventManager().EmitEvent(sdk.NewEvent(
 		"pq_binding_cleared",
-		sdk.NewAttribute("address", msg.Address),
+		sdk.NewAttribute("address", address),
 		sdk.NewAttribute("digest", existing.Binding().Digest()),
 		sdk.NewAttribute("reason", msg.Reason),
 	))

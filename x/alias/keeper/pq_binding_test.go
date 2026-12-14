@@ -11,6 +11,7 @@ import (
 	addresscodec "github.com/cosmos/cosmos-sdk/codec/address"
 	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 	"github.com/cosmos/cosmos-sdk/types/query"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
@@ -311,6 +312,37 @@ func TestClearingAMissingBindingIsAnError(t *testing.T) {
 		Authority: f.authority, Address: addr, Reason: "none",
 	})
 	require.ErrorIs(t, err, types.ErrPQBindingNotFound)
+}
+
+// A proposal may spell the address in capitals, which bech32 allows; the
+// binding is keyed by the canonical form and must still be found and cleared.
+func TestAClearFindsTheBindingWhateverTheAddressCase(t *testing.T) {
+	f := setupPQ(t)
+	b := pqsigtest.SignBinding(account("alice"), seed(1))
+	_, err := f.ms.BindPQKeys(f.fresh(10), bindMsg(b))
+	require.NoError(t, err)
+
+	ctx := f.fresh(11)
+	_, err = f.ms.ClearPQBinding(ctx, &types.MsgClearPQBinding{
+		Authority: f.authority, Address: strings.ToUpper(b.Address), Reason: "seed lost",
+	})
+	require.NoError(t, err)
+	require.Equal(t, b.Address, eventAttrs(t, ctx, "pq_binding_cleared")["address"], "the event names the canonical address")
+	has, err := f.k.PQBindings.Has(ctx, b.Address)
+	require.NoError(t, err)
+	require.False(t, has, "the binding is still stored")
+}
+
+func TestAClearOfAMalformedAddressIsAnInvalidAddress(t *testing.T) {
+	f := setupPQ(t)
+	for _, address := range []string{"not-an-address", "", "yml1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"} {
+		ctx := f.fresh(3)
+		_, err := f.ms.ClearPQBinding(ctx, &types.MsgClearPQBinding{
+			Authority: f.authority, Address: address, Reason: "none",
+		})
+		require.ErrorIs(t, err, sdkerrors.ErrInvalidAddress, "address %q", address)
+		require.Zero(t, countEvents(ctx, "pq_binding_cleared"))
+	}
 }
 
 func TestAClearReasonIsAtMost512Bytes(t *testing.T) {
