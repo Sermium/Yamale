@@ -720,6 +720,7 @@ func (m *QueryViewingKeysResponse) GetKeys() []ViewingKey {
 
 // QueryPQBindingRequest asks for one account's binding.
 type QueryPQBindingRequest struct {
+	// address is the account whose binding is wanted.
 	Address string `protobuf:"bytes,1,opt,name=address,proto3" json:"address,omitempty"`
 }
 
@@ -765,6 +766,7 @@ func (m *QueryPQBindingRequest) GetAddress() string {
 
 // QueryPQBindingResponse carries the binding.
 type QueryPQBindingResponse struct {
+	// binding is the record as the chain verified and stored it.
 	Binding PQBinding `protobuf:"bytes,1,opt,name=binding,proto3" json:"binding"`
 }
 
@@ -810,6 +812,7 @@ func (m *QueryPQBindingResponse) GetBinding() PQBinding {
 
 // QueryPQBindingsRequest pages through every binding.
 type QueryPQBindingsRequest struct {
+	// pagination selects the page; bindings come in address order.
 	Pagination *query.PageRequest `protobuf:"bytes,1,opt,name=pagination,proto3" json:"pagination,omitempty"`
 }
 
@@ -855,7 +858,9 @@ func (m *QueryPQBindingsRequest) GetPagination() *query.PageRequest {
 
 // QueryPQBindingsResponse is one page of bindings.
 type QueryPQBindingsResponse struct {
-	Bindings   []PQBinding         `protobuf:"bytes,1,rep,name=bindings,proto3" json:"bindings"`
+	// bindings are this page of records.
+	Bindings []PQBinding `protobuf:"bytes,1,rep,name=bindings,proto3" json:"bindings"`
+	// pagination carries the next key and, when asked, the total.
 	Pagination *query.PageResponse `protobuf:"bytes,2,opt,name=pagination,proto3" json:"pagination,omitempty"`
 }
 

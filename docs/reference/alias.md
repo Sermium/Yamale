@@ -30,6 +30,45 @@ An appointment already recorded is not revisited. This is a check on the write, 
 | `country` | string | country is an ISO 3166-1 alpha-2 code. Checked against the assigned list for the same reason a jurisdiction is: a mistyped NX would appoint a regulator of nowhere, and every payment declaring NG would go on being encrypted to nobody while the appointment sat in state looking done. |
 | `address` | string | address is the appointed authority, expected to be an x/group account wherever the decision to open a payload should be M-of-N rather than one official. The chain does not require that; it records who was named. |
 
+### MsgBindPQKeys
+
+`/blockchain.alias.v1.MsgBindPQKeys`
+
+Signed by the `signer` field.
+
+MsgBindPQKeys binds the signer's address to its post-quantum keys.
+
+The chain checks that the secp256k1 key hashes to the signer, that both signatures verify over the binding message, and that every length is exact, and refuses the message otherwise. The signer is the account being bound: nobody can bind keys to an address on its behalf, which is the point.
+
+First write wins. An address that is already bound is refused with "this address already has post-quantum keys bound; only governance can clear them", except when the message carries the same keys, which succeeds with already_bound set. See MsgClearPQBinding.
+
+First write wins: an address that already has a binding is refused unless the keys are identical, in which case the message succeeds and says so, so a client that lost the response can safely send it again. Replacing a binding is governance's act (MsgClearPQBinding), never the owner's.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `signer` | string | signer is the account being bound. |
+| `secp256k1_public_key` | bytes | secp256k1_public_key is 33 bytes, compressed, and must hash to signer. |
+| `xwing_public_key` | bytes | xwing_public_key is 1,216 bytes of X-Wing. |
+| `mldsa65_public_key` | bytes | mldsa65_public_key is 1,952 bytes of ML-DSA-65. |
+| `secp256k1_signature` | bytes | secp256k1_signature is 64 bytes over the binding message. |
+| `mldsa65_signature` | bytes | mldsa65_signature is 3,309 bytes over the same message. |
+
+### MsgClearPQBinding
+
+`/blockchain.alias.v1.MsgClearPQBinding`
+
+Signed by the `authority` field.
+
+MsgClearPQBinding removes the binding of one address. Governance only.
+
+The owner cannot do this, deliberately. A key that can clear its own binding can be used to clear it and bind attacker-chosen post-quantum keys in its place, which would turn the binding from a defence into the way in. Clearing is for the account whose post-quantum keys are lost or compromised, and it takes a governance decision made with the owner's evidence.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `authority` | string | authority is the governance module account. Any other signer is refused. |
+| `address` | string | address is the account whose binding is removed. |
+| `reason` | string | reason is recorded in the pq_binding_cleared event. At most 512 bytes. |
+
 ### MsgGrantAuditor
 
 `/blockchain.alias.v1.MsgGrantAuditor`
@@ -299,6 +338,45 @@ Response:
 | --- | --- | --- |
 | `jurisdiction` | Jurisdiction |  |
 
+### PQBinding
+
+`GET /yamale/blockchain/alias/v1/pq_binding/{address}`
+
+PQBinding returns the post-quantum keys bound to one account.
+
+NotFound when the account has none: that is a fact a caller acts on (the account has not activated), not a transport failure to retry.
+
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `address` | string | address is the account whose binding is wanted. |
+
+Response:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `binding` | PQBinding | binding is the record as the chain verified and stored it. |
+
+### PQBindings
+
+`GET /yamale/blockchain/alias/v1/pq_bindings`
+
+PQBindings lists every binding, paginated, in address order.
+
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `pagination` | PageRequest | pagination selects the page; bindings come in address order. |
+
+Response:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `bindings` | repeated PQBinding | bindings are this page of records. |
+| `pagination` | PageResponse | pagination carries the next key and, when asked, the total. |
+
 ### Params
 
 `GET /yamale/blockchain/alias/v1/params`
@@ -525,6 +603,30 @@ What it does NOT constrain is an office tightening itself. An office that votes 
 | `signatures` | uint32 | signatures is the fewest members that must sign for the office to act. Checked against how many members it would actually TAKE, which is not the same as the policy's threshold number. x/group votes are weighted, so a group with a threshold of 3 whose members weigh 3, 1, 1, 1 and 1 is a one-of-five wearing a three-of-five's clothes: one member reaches the threshold alone. The check therefore takes the members in descending weight and counts how few of them can reach the threshold. For the equal weights every ceremony produces that is exactly the threshold, and for anything else it is the honest answer to "how many people does it take". Zero is refused rather than read as "no requirement". A requirement that requires nothing reads on a record as though it covered something, and the way to say "no requirement" is to omit required_shape entirely. |
 | `members` | uint32 | members is the fewest members the office must have. Counted over members holding a positive weight, because a member who cannot vote is a name on a list rather than a share of an office — and padding a group with weightless members is the obvious way to satisfy a count while shrinking the number of people who actually decide. Must be at least signatures: a requirement of three signatures from two members describes an office that could never act, and a requirement nothing can satisfy is a requirement that will be waived by whoever hits it. |
 
+### PQBinding
+
+PQBinding is the record, kept on chain, that an account's post-quantum keys are its own.
+
+An account that signs with secp256k1 alone is exposed the day a quantum computer can recover a private key from a public one. The binding ties that account to a hybrid KEM key (X-Wing) and a post-quantum signature key (ML-DSA-65), proven by two signatures over one message, so that a service which has to trust "this address owns these keys" can read the answer from the ledger instead of from a database it also has to trust.
+
+The bytes are exactly those of the pqsig.Binding the apps sign; the message both signatures cover is
+
+"yamale/pq-binding/v1" || 0x00 || address || 0x00 || xwing key || ML-DSA-65 key
+
+and the digest that names a binding is the SHA-256 of that message, in hex. The chain verifies both signatures before it writes the record, and never stores one it could not verify.
+
+First write wins. Once an address has a binding, only governance can clear it, because a binding the owner could silently replace is one an attacker who briefly held the secp256k1 key could replace.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `address` | string | address is the account the keys belong to. |
+| `secp256k1_public_key` | bytes | secp256k1_public_key is the account's 33-byte compressed secp256k1 public key. It must hash to address, which is what makes the first signature a proof that the account itself made this claim. |
+| `xwing_public_key` | bytes | xwing_public_key is 1,216 bytes of X-Wing, the hybrid X25519 plus ML-KEM-768 key envelopes are sealed to. |
+| `mldsa65_public_key` | bytes | mldsa65_public_key is 1,952 bytes of ML-DSA-65, the post-quantum signature key requests are verified with. |
+| `secp256k1_signature` | bytes | secp256k1_signature is 64 bytes (r \|\| s) over the binding message, made by the key named above. |
+| `mldsa65_signature` | bytes | mldsa65_signature is 3,309 bytes over the same message, made by the ML-DSA-65 key named above. It proves that whoever holds the secp256k1 key also holds the post-quantum one, rather than having been handed it. |
+| `bound_height` | int64 | bound_height is the block at which the binding was written. It is set by the chain and ignored in a message. |
+
 ### PayloadReader
 
 PayloadReader is one account entitled to open a country's payment payloads, and the reason it is entitled.
@@ -631,6 +733,9 @@ Every way a transaction to this module can be rejected.
 | 21 | `ErrGrantNotFound` | no such grant: this account does not hold that role in that jurisdiction |
 | 22 | `ErrNoScopeKeeper` | the jurisdictional perimeter cannot be checked because the registry is not wired in |
 | 23 | `ErrOfficeShape` | an office's M-of-N and the shape its authority requires do not agree |
+| 24 | `ErrPQBindingExists` | this address already has post-quantum keys bound; only governance can clear them |
+| 25 | `ErrPQBindingNotFound` | this address has no post-quantum keys bound |
+| 26 | `ErrPQBindingInvalid` | that is not a valid post-quantum binding for the signer |
 | 3 | `ErrNotRegistered` | this account holds no identifier |
 | 4 | `ErrNotFound` | no account holds that identifier |
 | 5 | `ErrMalformedID` | that is not a well-formed identifier |

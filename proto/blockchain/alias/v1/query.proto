@@ -263,22 +263,27 @@ message QueryViewingKeysResponse {
 
 // QueryPQBindingRequest asks for one account's binding.
 message QueryPQBindingRequest {
+  // address is the account whose binding is wanted.
   string address = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
 }
 
 // QueryPQBindingResponse carries the binding.
 message QueryPQBindingResponse {
+  // binding is the record as the chain verified and stored it.
   PQBinding binding = 1 [(gogoproto.nullable) = false];
 }
 
 // QueryPQBindingsRequest pages through every binding.
 message QueryPQBindingsRequest {
+  // pagination selects the page; bindings come in address order.
   cosmos.base.query.v1beta1.PageRequest pagination = 1;
 }
 
 // QueryPQBindingsResponse is one page of bindings.
 message QueryPQBindingsResponse {
+  // bindings are this page of records.
   repeated PQBinding bindings = 1 [(gogoproto.nullable) = false];
+  // pagination carries the next key and, when asked, the total.
   cosmos.base.query.v1beta1.PageResponse pagination = 2;
 }
 

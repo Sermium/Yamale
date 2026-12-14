@@ -11,6 +11,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
 
+	"yamale/blockchain/pqsig"
 	aliastypes "yamale/blockchain/x/alias/types"
 	constitutiontypes "yamale/blockchain/x/constitution/types"
 	nettingtypes "yamale/blockchain/x/netting/types"
@@ -412,6 +413,54 @@ var upgrades = slices.Concat([]Upgrade{
 				"field", "MsgRegisterViewingKey.xwing_public_key, 1,216 bytes of X-Wing whose X25519 half "+
 					"must be the classical key; optional, and a key without it is classical as before",
 				"existing", fmt.Sprintf("%d stored viewing key(s) checked against the new rule", keys),
+			)
+			return vm, nil
+		},
+	},
+	{
+		// Post-quantum step 4, part four: an account's post-quantum keys are
+		// bound on chain.
+		//
+		// x/alias gains MsgBindPQKeys, signed by the account itself and carrying
+		// both signatures of the binding (secp256k1 and ML-DSA-65); a second
+		// message, MsgClearPQBinding, lets governance alone remove one. Two
+		// queries read them back, and genesis carries them. An old binary does
+		// not know the messages, so the change takes a halt even though nothing
+		// is migrated.
+		//
+		// NO STORE UPGRADE and NO CONSENSUS VERSION BUMP. The bindings are a new
+		// keeper map under a prefix of x/alias's existing store, empty on every
+		// chain that exists, so there is nothing to move.
+		//
+		// The handler still reads every stored binding through pqsig.VerifyBinding,
+		// the check genesis validation applies. A binding that fails would
+		// surface only at the next state export, as a genesis that will not
+		// validate, so refusing the upgrade here is the cheaper place to learn it.
+		//
+		// Shipped on its own on 2026-12-14 by the owner's decision.
+		Name: "pq-bindings",
+		Handler: func(ctx sdk.Context, app *App, fromVM module.VersionMap) (module.VersionMap, error) {
+			vm, err := app.ModuleManager.RunMigrations(ctx, app.Configurator(), fromVM)
+			if err != nil {
+				return nil, err
+			}
+			bindings := 0
+			if err := app.AliasKeeper.PQBindings.Walk(ctx, nil,
+				func(address string, b aliastypes.PQBinding) (bool, error) {
+					bindings++
+					if err := pqsig.VerifyBinding(b.Binding(), address); err != nil {
+						return true, fmt.Errorf("post-quantum binding of %s: %w", address, err)
+					}
+					return false, nil
+				},
+			); err != nil {
+				return nil, fmt.Errorf("reading the post-quantum bindings before they arrive: %w", err)
+			}
+			ctx.Logger().Info(
+				"an account's post-quantum keys can now be bound on chain",
+				"messages", "MsgBindPQKeys (the account binds once; the same keys again succeed) and "+
+					"MsgClearPQBinding (governance only)",
+				"existing", fmt.Sprintf("%d stored binding(s) verified", bindings),
 			)
 			return vm, nil
 		},

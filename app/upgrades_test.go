@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 	upgradetypes "cosmossdk.io/x/upgrade/types"
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	dbm "github.com/cosmos/cosmos-db"
+	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
 	simtestutil "github.com/cosmos/cosmos-sdk/testutil/sims"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
@@ -17,6 +19,7 @@ import (
 
 	"cosmossdk.io/collections"
 
+	"yamale/blockchain/pqsig/pqsigtest"
 	aliastypes "yamale/blockchain/x/alias/types"
 	nettingtypes "yamale/blockchain/x/netting/types"
 )
@@ -312,4 +315,49 @@ func TestHybridViewingKeysRefusesAStoredKeyTheRuleRejects(t *testing.T) {
 	_, err := findUpgrade(t, "hybrid-viewing-keys").Handler(ctx, app, app.ModuleManager.GetVersionMap())
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "yml1mismatched/1")
+}
+
+// pq-bindings adds a keeper map under a prefix of x/alias's existing store, so
+// it has no store upgrade, and its handler's one job is to read every binding
+// through the same check genesis applies.
+func pqBindingRecord(name string, seed byte) aliastypes.PQBinding {
+	b := pqsigtest.SignBinding(secp256k1.GenPrivKeyFromSecret([]byte(name)), bytes.Repeat([]byte{seed}, 32))
+	return aliastypes.PQBinding{
+		Address:            b.Address,
+		Secp256k1PublicKey: b.Secp256k1Key,
+		XwingPublicKey:     b.XWingKey,
+		Mldsa65PublicKey:   b.MLDSA65Key,
+		Secp256k1Signature: b.Secp256k1Sig,
+		Mldsa65Signature:   b.MLDSA65Sig,
+		BoundHeight:        1,
+	}
+}
+
+func TestPQBindingsUpgradeRunsOnEmptyAndOnSeededState(t *testing.T) {
+	u := findUpgrade(t, "pq-bindings")
+	require.Empty(t, u.StoreUpgrades.Added, "the prefix lives in x/alias's existing store")
+	require.Empty(t, u.StoreUpgrades.Deleted)
+
+	app := newUpgradeTestApp(t)
+	ctx := app.NewUncachedContext(false, cmtproto.Header{Height: 1})
+	_, err := u.Handler(ctx, app, app.ModuleManager.GetVersionMap())
+	require.NoError(t, err, "a chain with no bindings must upgrade")
+
+	rec := pqBindingRecord("alice", 1)
+	require.NoError(t, app.AliasKeeper.PQBindings.Set(ctx, rec.Address, rec))
+	_, err = u.Handler(ctx, app, app.ModuleManager.GetVersionMap())
+	require.NoError(t, err, "a valid binding must pass")
+}
+
+func TestPQBindingsUpgradeRefusesABindingThatDoesNotVerify(t *testing.T) {
+	app := newUpgradeTestApp(t)
+	ctx := app.NewUncachedContext(false, cmtproto.Header{Height: 1})
+
+	rec := pqBindingRecord("alice", 1)
+	rec.Mldsa65Signature[10] ^= 0x01
+	require.NoError(t, app.AliasKeeper.PQBindings.Set(ctx, rec.Address, rec))
+
+	_, err := findUpgrade(t, "pq-bindings").Handler(ctx, app, app.ModuleManager.GetVersionMap())
+	require.Error(t, err)
+	require.Contains(t, err.Error(), rec.Address)
 }
