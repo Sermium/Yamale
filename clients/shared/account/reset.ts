@@ -20,7 +20,7 @@ import { Secp256k1, Sha256 } from '@cosmjs/crypto';
 import { chacha20poly1305 } from '@noble/ciphers/chacha.js';
 
 import { addressOfPublicKey, compressedPublicKey } from '../../sdk/src/jewel.ts';
-import { signingKey } from '../../sdk/src/accountsecret.ts';
+import { secretSeed, signingKey } from '../../sdk/src/accountsecret.ts';
 import { CUSTODIAN_CONTEXT, NoPqSeed, pqSign } from '../../sdk/src/pqsign.ts';
 import { canonicalEmail, depositDigest, signDeposit, type Holding } from '../../wallet/src/account/deposit.ts';
 import { base64, encodeHolding, type Services } from '../../wallet/src/account/enrol.ts';
@@ -136,20 +136,15 @@ export function openResetCopy(ciphertext: Uint8Array, nonce: Uint8Array, halfA: 
  */
 export async function depositResetCopy(services: Services, email: string, secret: Uint8Array,
   fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  // No seed, no post-quantum signature: refuse before anything is made or sent.
+  if (!secretSeed(secret)) return false;
   const address = addressOfPublicKey(compressedPublicKey(secret));
   const copy = makeResetCopy(secret, address);
   let all = true;
   for (const role of ROLES) {
     const half = copy.halves[role]!;
     const payload = new Uint8Array([...utf8.encode(role), ...copy.ciphertext, ...copy.nonce, ...half]);
-    let signed;
-    try {
-      signed = await keySigned(secret, 'deposit', email, '', payload);
-    } catch (err) {
-      if (!(err instanceof NoPqSeed)) throw err;
-      all = false; // no post-quantum key to sign with: nothing is deposited
-      continue;
-    }
+    const signed = await keySigned(secret, 'deposit', email, '', payload);
     const out = await post(fetchImpl, `${urlOf(services, role)}/v1/reset/deposit`, {
       email: canonicalEmail(email), ciphertext: base64(copy.ciphertext), nonce: base64(copy.nonce), half: base64(half), ...signed,
     });
@@ -278,6 +273,7 @@ export async function finishReset(services: Services, reset: PendingReset, key: 
 export async function backUpSecret(services: Services, email: string, secret: Uint8Array, password: string,
   proof: { factor: string; answer: string; nonce?: string; issued?: number }, lang = '',
   fetchImpl: typeof fetch = fetch): Promise<{ ok: true; deviceHolding: Holding } | Failure> {
+  if (!secretSeed(secret)) return { ok: false, status: 401, error: new NoPqSeed().message };
   const out = await replacePassword(services, email, secret, password, { current: password, proof }, lang, fetchImpl);
   if (!out.ok) return out;
   if (!(await depositResetCopy(services, email, secret, fetchImpl))) {

@@ -61,7 +61,7 @@ export async function claimBinding(secret: Uint8Array, b: Binding, chainId: stri
   }
 }
 
-/** Make the binding this secret claimed active. `secret` is the account secret (or its signing key). */
+/** Make the binding this secret claimed active. `secret` is the account secret. */
 export async function activateBinding(secret: Uint8Array, b: Binding, chainId: string,
   fetchImpl: typeof fetch = fetch): Promise<ActivateResult> {
   const digest = bindingDigest(b);

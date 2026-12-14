@@ -7,7 +7,7 @@ import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { secretV2 } from '../../sdk/src/accountsecret.ts';
 import { pqKeys } from '../../sdk/src/pqbinding.ts';
 import { CUSTODIAN_CONTEXT } from '../../sdk/src/pqsign.ts';
-import { cancelResetWithKey, changePassword, keySignedDigest, makeResetCopy, openResetCopy, parseCancelLink, resetStatus } from './reset.ts';
+import { backUpSecret, cancelResetWithKey, depositResetCopy, changePassword, keySignedDigest, makeResetCopy, openResetCopy, parseCancelLink, resetStatus } from './reset.ts';
 import { depositDigest } from '../../wallet/src/account/deposit.ts';
 
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
@@ -96,4 +96,29 @@ test('a password change by a version 1 secret is refused as a 401 before anythin
   assert.equal(out.ok, false);
   assert.equal((out as { status: number }).status, 401);
   assert.equal(c.bodies.filter((x) => x.url.endsWith('/v1/password')).length, 0);
+});
+
+test('a reset copy deposit carries an ML-DSA-65 signature per role over its own keySignedDigest', async () => {
+  const secret = secretV2(scalar(), seedOf());
+  const c = capture();
+  assert.equal(await depositResetCopy(services, 'a@b.c', secret, c.fetchImpl), true);
+  const deposits = c.bodies.filter((x) => x.url.endsWith('/v1/reset/deposit'));
+  assert.equal(deposits.length, 2);
+  const pub = pqKeys(seedOf()).mldsaPublicKey;
+  const ctx = new TextEncoder().encode(CUSTODIAN_CONTEXT);
+  for (const [i, { url, body }] of deposits.entries()) {
+    const role = url.startsWith(services.custodianUrl) ? 'custodian' : 'recovery';
+    assert.equal(role, i === 0 ? 'custodian' : 'recovery');
+    const payload = new Uint8Array([...new TextEncoder().encode(role), ...unb64(body.ciphertext), ...unb64(body.nonce), ...unb64(body.half)]);
+    const digest = keySignedDigest('deposit', 'a@b.c', '', unb64(body.pubkey), body.issued, payload);
+    assert.equal(ml_dsa65.verify(unb64(body.mldsa65_signature), digest, pub, { context: ctx }), true);
+  }
+});
+
+test('a version 1 secret sends nothing: the deposit is refused, and a back-up answers 401 with the NoPqSeed message', async () => {
+  const c = capture();
+  assert.equal(await depositResetCopy(services, 'a@b.c', scalar(), c.fetchImpl), false);
+  const out = await backUpSecret(services, 'a@b.c', scalar(), 'the long password', { factor: 'totp', answer: '1' }, '', c.fetchImpl);
+  assert.deepEqual(out, { ok: false, status: 401, error: 'this account has no post-quantum key yet: open it once in any Yamale app' });
+  assert.equal(c.bodies.length, 0);
 });
