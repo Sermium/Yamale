@@ -18,8 +18,9 @@ package main
 //
 // The secp256k1 signature over it is checked here, as Cosmos signs (SHA-256,
 // low-S, r‖s), so only the address's own key can claim. The ML-DSA-65
-// signature is stored and served, and checked by every app before it seals
-// to the X-Wing key: this server takes no post-quantum dependency.
+// signature is checked here too, with pqsig, and again by every app before it
+// seals to the X-Wing key. A live binding's ML-DSA-65 key is then the key every
+// later signed request must also be signed by (auth.go).
 //
 // The binding's own signature is static and the binding is public, so anyone
 // could re-post a copy to renew a pending claim for ever, or to bring a lapsed
