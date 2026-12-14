@@ -360,4 +360,5 @@ func TestPQBindingsUpgradeRefusesABindingThatDoesNotVerify(t *testing.T) {
 	_, err := findUpgrade(t, "pq-bindings").Handler(ctx, app, app.ModuleManager.GetVersionMap())
 	require.Error(t, err)
 	require.Contains(t, err.Error(), rec.Address)
+	require.Contains(t, err.Error(), "failed verification", "a halt log must say the binding failed verification")
 }

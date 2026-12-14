@@ -449,12 +449,14 @@ var upgrades = slices.Concat([]Upgrade{
 				func(address string, b aliastypes.PQBinding) (bool, error) {
 					bindings++
 					if err := pqsig.VerifyBinding(b.Binding(), address); err != nil {
-						return true, fmt.Errorf("post-quantum binding of %s: %w", address, err)
+						return true, fmt.Errorf("the stored post-quantum binding of %s failed verification: %w", address, err)
 					}
 					return false, nil
 				},
 			); err != nil {
-				return nil, fmt.Errorf("reading the post-quantum bindings before they arrive: %w", err)
+				// Either a binding failed verification (named above) or the
+				// store could not be read: both refuse the upgrade.
+				return nil, fmt.Errorf("pq-bindings upgrade refused while checking the stored post-quantum bindings: %w", err)
 			}
 			ctx.Logger().Info(
 				"an account's post-quantum keys can now be bound on chain",
