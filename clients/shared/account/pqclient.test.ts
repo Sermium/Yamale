@@ -26,7 +26,7 @@ type Outcome = { succeeded: boolean; code: number; raw: { rawLog?: string } } | 
  * The sponsor route and a chain, as far as activation sees them. Every call
  * goes into one log, in order, so the test can say what came first.
  */
-function harness(opts: { sponsor?: number; outcome?: Outcome; connectThrows?: boolean } = {}) {
+function harness(opts: { sponsor?: number; list?: number | null; outcome?: Outcome; connectThrows?: boolean } = {}) {
   const log: string[] = [];
   const sent: Array<{ signer: string; typeUrl: string; value: Record<string, unknown>; gas?: number; granter?: string; rpcUrl: string; chainId: string }> = [];
   let signedSponsor = false;
@@ -36,7 +36,9 @@ function harness(opts: { sponsor?: number; outcome?: Outcome; connectThrows?: bo
     if (url === SPONSOR) {
       if (method === 'POST') signedSponsor = !!(init?.headers as Record<string, string> | undefined)?.['X-Yamale-Signature'];
       const status = opts.sponsor ?? 200;
-      return new Response(JSON.stringify(status === 200 ? { granted: true, granter: GRANTER } : { error: 'no' }), { status });
+      // The API's list: 5 unless the test says otherwise; null leaves it out, as an API that predates it did.
+      const list = opts.list === undefined ? { list: 5 } : opts.list === null ? {} : { list: opts.list };
+      return new Response(JSON.stringify(status === 200 ? { granted: true, granter: GRANTER, ...list } : { error: 'no' }), { status });
     }
     return new Response('{}', { status: 404 });
   }) as unknown as typeof fetch;
@@ -104,6 +106,25 @@ test('an account sponsored at an older list asks again', async () => {
   assert.equal(await activateBinding(secretV2(key, seed), binding, h.ctx), 'ok');
   assert.equal(h.log[0], `POST ${SPONSOR}`);
   assert.equal(readAccount(h.store)!.sponsorList, 5);
+});
+
+test('the list recorded is the one the API answered with, not the app\'s own', async () => {
+  const h = harness({ list: 6 });
+  await adoptKey(key, 'a@b.c', 'the long password', h.store);
+  assert.equal(await activateBinding(secretV2(key, seed), binding, h.ctx), 'ok');
+  assert.equal(readAccount(h.store)!.sponsorList, 6, 'chain.sponsorList is 5; the API said 6');
+});
+
+test('a sponsor answer without a list is recorded as stale, so the next activation asks again', async () => {
+  const h = harness({ list: null });
+  await adoptKey(key, 'a@b.c', 'the long password', h.store);
+  assert.equal(await activateBinding(secretV2(key, seed), binding, h.ctx), 'ok', 'the granter is still used');
+  const stored = readAccount(h.store)!;
+  assert.equal(stored.sponsored, true);
+  assert.equal(stored.sponsorList, undefined);
+  h.log.length = 0;
+  assert.equal(await activateBinding(secretV2(key, seed), binding, h.ctx), 'ok');
+  assert.equal(h.log[0], `POST ${SPONSOR}`, 'asked again, signed, to be re-granted');
 });
 
 test('the chain refusing other keys is a conflict', async () => {

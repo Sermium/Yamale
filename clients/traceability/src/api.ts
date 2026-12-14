@@ -5,6 +5,7 @@
  */
 
 import { NoPqSeed } from '../../sdk/src/pqsign.ts';
+import { sponsorListOf } from '../../shared/account/device.ts';
 import { sha256Hex, signedHeaders, type TraceabilityPurpose } from '../../sdk/src/traceabilityauth.ts';
 import type { VaultRead } from './card/vault.ts';
 
@@ -117,14 +118,15 @@ function statusOf(err: unknown): number {
 }
 
 export async function requestSponsorship(secret: Uint8Array, address: string, chainId: string):
-  Promise<{ ok: true; granter: string } | { ok: false; status: number; error: string }> {
+  Promise<{ ok: true; granter: string; list: number | undefined } | { ok: false; status: number; error: string }> {
   try {
     const res = await fetch(`${API}/v1/sponsor`, {
       method: 'POST', headers: signedHeaders(secret, 'sponsor', chainId, address),
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) return { ok: false, status: res.status, error: String(body.error ?? '') };
-    return { ok: true, granter: String(body.granter) };
+    // The list the API granted (undefined from an API that does not say), recorded as it is.
+    return { ok: true, granter: String(body.granter), list: sponsorListOf(body) };
   } catch (err) {
     return { ok: false, status: statusOf(err), error: err instanceof Error ? err.message : String(err) };
   }

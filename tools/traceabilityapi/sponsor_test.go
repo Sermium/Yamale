@@ -120,6 +120,7 @@ func regrantedOnceFrom(t *testing.T, list int) {
 	require.Equal(t, http.StatusOK, res.StatusCode)
 	require.NoError(t, json.NewDecoder(res.Body).Decode(&body))
 	require.Equal(t, true, body["regranted"])
+	require.EqualValues(t, ownerList, body["list"])
 	require.Equal(t, []string{owner}, g.regrants)
 	require.Empty(t, g.calls)
 
@@ -214,4 +215,22 @@ func TestTheCLIGranterWaitsForTheBlock(t *testing.T) {
 	exists.run = script(`{"code":18,"txhash":"","raw_log":"fee allowance already exists"}`)
 	_, err = exists.Grant(context.Background(), "yml1owner")
 	require.ErrorIs(t, err, errAlreadyGranted)
+}
+
+// Every sponsor answer says which list the allowance covers, so the apps
+// record the server's number rather than their own (the regranted answer is
+// checked in regrantedOnceFrom).
+func TestEverySponsorAnswerCarriesTheList(t *testing.T) {
+	s, _ := sponsoring(t, 10)
+	list := func(res *http.Response) any {
+		t.Helper()
+		require.Equal(t, http.StatusOK, res.StatusCode)
+		var body map[string]any
+		require.NoError(t, json.NewDecoder(res.Body).Decode(&body))
+		require.Equal(t, "yml1sponsor", body["granter"])
+		return body["list"]
+	}
+	require.EqualValues(t, ownerList, list(askSponsor(t, s, "owner")), "granted")
+	require.EqualValues(t, ownerList, list(askSponsor(t, s, "owner")), "already")
+	require.EqualValues(t, ownerList, list(serve(s, request("GET", "/v1/sponsor", nil)).Result()), "GET")
 }

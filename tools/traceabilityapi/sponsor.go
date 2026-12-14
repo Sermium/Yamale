@@ -38,7 +38,10 @@ var ownerMessages = []string{
 
 // ownerList numbers the version of ownerMessages. An allowance is fixed when it
 // is granted, so an account granted an older list cannot pay for a message
-// added since: it is re-granted once, the old allowance revoked first.
+// added since: it is re-granted once, the old allowance revoked first. Every
+// sponsor answer carries it as "list", and the apps record that number rather
+// than their own idea of it, so an app built against an older or newer list
+// never takes an allowance for wider than it is.
 //
 //	1: offers, theft reports, reassignment (until 2026-11-25)
 //	2: + filing and withdrawing a claim on an ownership card
@@ -89,7 +92,7 @@ func (s *server) handleSponsorInfo(w http.ResponseWriter, _ *http.Request) {
 		refuse(w, http.StatusServiceUnavailable, "fees are not sponsored here")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"granter": s.granter.Address()})
+	writeJSON(w, http.StatusOK, map[string]any{"granter": s.granter.Address(), "list": ownerList})
 }
 
 func (s *server) handleSponsor(w http.ResponseWriter, r *http.Request) {
@@ -118,7 +121,7 @@ func (s *server) handleSponsor(w http.ResponseWriter, r *http.Request) {
 	for i, rec := range ledger {
 		if rec.Address == address {
 			if rec.List >= ownerList {
-				writeJSON(w, http.StatusOK, map[string]any{"granted": false, "already": true, "granter": s.granter.Address()})
+				writeJSON(w, http.StatusOK, map[string]any{"granted": false, "already": true, "granter": s.granter.Address(), "list": ownerList})
 				return
 			}
 			s.regrant(w, r, ledger, i)
@@ -161,7 +164,7 @@ func (s *server) handleSponsor(w http.ResponseWriter, r *http.Request) {
 		serverFault(w, err)
 		return
 	}
-	body := map[string]any{"granted": true, "tx": tx, "granter": s.granter.Address()}
+	body := map[string]any{"granted": true, "tx": tx, "granter": s.granter.Address(), "list": ownerList}
 	if rec.Welcome != "" {
 		body["welcome"] = rec.Welcome
 	}
@@ -184,7 +187,7 @@ func (s *server) regrant(w http.ResponseWriter, r *http.Request, ledger []sponso
 		serverFault(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"granted": true, "regranted": true, "tx": tx, "granter": s.granter.Address()})
+	writeJSON(w, http.StatusOK, map[string]any{"granted": true, "regranted": true, "tx": tx, "granter": s.granter.Address(), "list": ownerList})
 }
 
 type cliGranter struct {

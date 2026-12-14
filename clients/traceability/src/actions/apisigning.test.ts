@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { secretV2 } from '../../../sdk/src/accountsecret.ts';
 import { fetchDesignImage, putVault, readCatalogue, readVault, requestSponsorship, saveDesign, startImport, uploadFile } from '../api.ts';
 
 // A version 1 secret has no post-quantum seed, so it cannot sign. None of the
@@ -30,6 +31,21 @@ test('a secret without a seed is a 401 from every signing call, never a throw an
       assert.match((r as { error: string }).error, /no post-quantum key yet/);
     }
     assert.equal(sent, 0);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('a sponsorship answer gives the list the API granted, and undefined when the API says none', async () => {
+  const realFetch = globalThis.fetch;
+  const v2 = secretV2(new Uint8Array(32).fill(7), new Uint8Array(32).fill(1));
+  try {
+    globalThis.fetch = (async () => Response.json({ granted: false, already: true, granter: 'yml1sponsor', list: 5 })) as typeof fetch;
+    assert.deepEqual(await requestSponsorship(v2, 'yml1x', 'c'), { ok: true, granter: 'yml1sponsor', list: 5 });
+    globalThis.fetch = (async () => Response.json({ granted: true, granter: 'yml1sponsor' })) as typeof fetch;
+    assert.deepEqual(await requestSponsorship(v2, 'yml1x', 'c'), { ok: true, granter: 'yml1sponsor', list: undefined });
+    globalThis.fetch = (async () => Response.json({ granted: true, granter: 'yml1sponsor', list: '5' })) as typeof fetch;
+    assert.equal((await requestSponsorship(v2, 'yml1x', 'c') as { list?: number }).list, undefined, 'only a number counts');
   } finally {
     globalThis.fetch = realFetch;
   }

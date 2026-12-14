@@ -209,7 +209,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (secretSeed(k) === null) return 'no-pq-key' as const;
     const out = await requestSponsorship(k, current.address, CHAIN_ID);
     if (out.ok) {
-      setAccount(updateAccount({ sponsored: true, sponsorList: SPONSOR_LIST }));
+      // The API's list, not SPONSOR_LIST: an answer without one is recorded as
+      // stale, so the next ensureSponsored asks again and is re-granted.
+      setAccount(updateAccount({ sponsored: true, sponsorList: out.list }));
       sponsorRef.current = out.granter;
       setSponsor(out.granter);
       return 'sponsored' as const;

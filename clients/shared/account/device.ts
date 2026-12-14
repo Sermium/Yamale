@@ -208,6 +208,19 @@ export async function resealAccount(privateKey: Uint8Array, password: string,
   }
 }
 
+/**
+ * The sponsor's message list version to record from its answer to a
+ * sponsorship request (traceabilityapi ownerList, the answer's "list"). It is
+ * the API's number, never the app's own idea of it: an app built against
+ * another list would otherwise record an allowance it was not given. An answer
+ * without one (an API that predates it) gives undefined, recorded as no list,
+ * which reads as stale, so the next activation asks the sponsor again.
+ */
+export function sponsorListOf(answer: unknown): number | undefined {
+  const list = (answer as { list?: unknown } | null)?.list;
+  return typeof list === 'number' && Number.isSafeInteger(list) && list > 0 ? list : undefined;
+}
+
 export function updateAccount(patch: Partial<StoredAccount>, store: KeyStore = browserStore()): StoredAccount {
   const current = readAccount(store);
   if (!current) throw new Error('no account on this device');

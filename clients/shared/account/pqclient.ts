@@ -22,7 +22,7 @@ import { bindingDigest, type Binding } from '../../sdk/src/pqbinding.ts';
 import { BIND_PQ_GAS, bindMessage } from '../../sdk/src/pqchain.ts';
 import type { EncodeObject, SignerOptions, SubmitResult } from '../../sdk/src/signing.ts';
 import { signedHeaders } from '../../sdk/src/traceabilityauth.ts';
-import { readAccount, updateAccount, type KeyStore } from './device.ts';
+import { readAccount, sponsorListOf, updateAccount, type KeyStore } from './device.ts';
 import { ACCOUNTS_API } from './people.ts';
 
 export type BindingRead =
@@ -116,6 +116,7 @@ export async function claimBinding(secret: Uint8Array, b: Binding, chainId: stri
  * or null. A stored account already sponsored at the list is not asked again
  * (only who sponsors is read); otherwise the request is signed with this
  * secret (purpose sponsor), which the API re-grants once for an older list.
+ * The list recorded is the one the API answered with (sponsorListOf).
  */
 async function sponsorFor(secret: Uint8Array, address: string, ctx: ActivateContext & { chain: PqChain }): Promise<string | null> {
   const f = ctx.fetchImpl ?? fetch;
@@ -131,10 +132,12 @@ async function sponsorFor(secret: Uint8Array, address: string, ctx: ActivateCont
     }
     const res = await f(chain.sponsorUrl, { method: 'POST', headers: signedHeaders(secret, 'sponsor', ctx.chainId, address) });
     if (!res.ok) return null;
-    const granter = (await res.json() as { granter?: unknown }).granter;
+    const answer = await res.json() as { granter?: unknown; list?: unknown };
+    const granter = answer.granter;
     if (typeof granter !== 'string' || granter === '') return null;
     if (mine) {
-      try { updateAccount({ sponsored: true, sponsorList: chain.sponsorList }, ctx.store); } catch { /* forgotten meanwhile */ }
+      // The list the API granted, not chain.sponsorList: an answer without one is recorded as stale.
+      try { updateAccount({ sponsored: true, sponsorList: sponsorListOf(answer) }, ctx.store); } catch { /* forgotten meanwhile */ }
     }
     return granter;
   } catch {
