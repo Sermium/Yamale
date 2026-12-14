@@ -13,7 +13,6 @@
 
 import { bindingDigest, type Binding } from '../../sdk/src/pqbinding.ts';
 import { signedHeaders } from '../../sdk/src/traceabilityauth.ts';
-import { signingKey } from '../../sdk/src/accountsecret.ts';
 import { ACCOUNTS_API } from './people.ts';
 
 export type BindingRead =
@@ -51,7 +50,7 @@ export async function claimBinding(secret: Uint8Array, b: Binding, chainId: stri
   try {
     const res = await fetchImpl(PATH, {
       method: 'POST',
-      headers: { ...signedHeaders(signingKey(secret), 'pq-claim', chainId, `${b.address}.${digest}`), 'Content-Type': 'application/json' },
+      headers: { ...signedHeaders(secret, 'pq-claim', chainId, `${b.address}.${digest}`), 'Content-Type': 'application/json' },
       body: JSON.stringify(b),
     });
     if (res.ok) return 'ok';
@@ -70,7 +69,7 @@ export async function activateBinding(secret: Uint8Array, b: Binding, chainId: s
   try {
     const res = await fetchImpl(`${PATH}/${encodeURIComponent(b.address)}/activate`, {
       method: 'POST',
-      headers: { ...signedHeaders(signingKey(secret), 'pq-activate', chainId, `${b.address}.${digest}`), 'Content-Type': 'application/json' },
+      headers: { ...signedHeaders(secret, 'pq-activate', chainId, `${b.address}.${digest}`), 'Content-Type': 'application/json' },
       body: JSON.stringify({ digest }),
     });
     if (res.ok) return 'ok';

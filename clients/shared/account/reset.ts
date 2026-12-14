@@ -21,7 +21,8 @@ import { chacha20poly1305 } from '@noble/ciphers/chacha.js';
 
 import { addressOfPublicKey, compressedPublicKey } from '../../sdk/src/jewel.ts';
 import { signingKey } from '../../sdk/src/accountsecret.ts';
-import { canonicalEmail, signDeposit, type Holding } from '../../wallet/src/account/deposit.ts';
+import { CUSTODIAN_CONTEXT, NoPqSeed, pqSign } from '../../sdk/src/pqsign.ts';
+import { canonicalEmail, depositDigest, signDeposit, type Holding } from '../../wallet/src/account/deposit.ts';
 import { base64, encodeHolding, type Services } from '../../wallet/src/account/enrol.ts';
 import { protect, ROLE_CUSTODIAN, ROLE_DEVICE, ROLE_RECOVERY } from '../../wallet/src/account/protect.ts';
 
@@ -64,11 +65,18 @@ export function keySignedDigest(purpose: string, email: string, id: string, pubK
   return new Sha256(buf).digest();
 }
 
-async function keySigned(key: Uint8Array, purpose: string, email: string, id: string, payload: Uint8Array) {
-  const pubkey = compressedPublicKey(key);
+/**
+ * A request signed by the account secret twice: secp256k1 (signature) and
+ * ML-DSA-65 (mldsa65_signature) over the same digest. Throws NoPqSeed for a
+ * version 1 secret, which has no post-quantum key to sign with.
+ */
+async function keySigned(secret: Uint8Array, purpose: string, email: string, id: string, payload: Uint8Array) {
+  const pubkey = compressedPublicKey(secret);
   const issued = Math.floor(Date.now() / 1000);
-  const sig = await Secp256k1.createSignature(keySignedDigest(purpose, email, id, pubkey, issued, payload), signingKey(key));
-  return { pubkey: base64(pubkey), issued, signature: base64(sig.toFixedLength().slice(0, 64)) };
+  const digest = keySignedDigest(purpose, email, id, pubkey, issued, payload);
+  const pq = pqSign(secret, digest, CUSTODIAN_CONTEXT);
+  const sig = await Secp256k1.createSignature(digest, signingKey(secret));
+  return { pubkey: base64(pubkey), issued, signature: base64(sig.toFixedLength().slice(0, 64)), mldsa65_signature: base64(pq) };
 }
 
 /* ---------------------------------------------------------------- transport */
@@ -126,15 +134,22 @@ export function openResetCopy(ciphertext: Uint8Array, nonce: Uint8Array, halfA: 
  * at sign-up, at sign-in, at unlock (once), and after a reset or a password
  * change. False when either service did not take it.
  */
-export async function depositResetCopy(services: Services, email: string, key: Uint8Array,
+export async function depositResetCopy(services: Services, email: string, secret: Uint8Array,
   fetchImpl: typeof fetch = fetch): Promise<boolean> {
-  const address = addressOfPublicKey(compressedPublicKey(key));
-  const copy = makeResetCopy(key, address);
+  const address = addressOfPublicKey(compressedPublicKey(secret));
+  const copy = makeResetCopy(secret, address);
   let all = true;
   for (const role of ROLES) {
     const half = copy.halves[role]!;
     const payload = new Uint8Array([...utf8.encode(role), ...copy.ciphertext, ...copy.nonce, ...half]);
-    const signed = await keySigned(key, 'deposit', email, '', payload);
+    let signed;
+    try {
+      signed = await keySigned(secret, 'deposit', email, '', payload);
+    } catch (err) {
+      if (!(err instanceof NoPqSeed)) throw err;
+      all = false; // no post-quantum key to sign with: nothing is deposited
+      continue;
+    }
     const out = await post(fetchImpl, `${urlOf(services, role)}/v1/reset/deposit`, {
       email: canonicalEmail(email), ciphertext: base64(copy.ciphertext), nonce: base64(copy.nonce), half: base64(half), ...signed,
     });
@@ -214,20 +229,27 @@ export async function claimReset(services: Services, reset: PendingReset, proof:
  * signed-in change (current password and second step). Returns the device's
  * own holding, which the app remembers as it does after registering.
  */
-async function replacePassword(services: Services, email: string, key: Uint8Array, password: string,
+async function replacePassword(services: Services, email: string, secret: Uint8Array, password: string,
   auth: { id: string; tickets: Record<string, string> } | { current: string; proof: { factor: string; answer: string; nonce?: string; issued?: number } },
   lang: string, fetchImpl: typeof fetch): Promise<{ ok: true; deviceHolding: Holding } | Failure> {
-  const holdings = await protect(key, password);
+  const holdings = await protect(secret, password);
   const byRole = new Map(holdings.map((h) => [h.role, h]));
-  const pubkey = base64(compressedPublicKey(key));
+  const pubkey = base64(compressedPublicKey(secret));
   for (const role of ROLES) {
     const holding = byRole.get(role)!;
-    const signature = base64(await signDeposit(key, email, role, holding));
+    const signature = base64(await signDeposit(secret, email, role, holding));
+    let mldsa65_signature: string;
+    try {
+      mldsa65_signature = base64(pqSign(secret, depositDigest(email, role, compressedPublicKey(secret), holding), CUSTODIAN_CONTEXT));
+    } catch (err) {
+      if (err instanceof NoPqSeed) return { ok: false, status: 401, error: err.message };
+      throw err;
+    }
     const extra = 'tickets' in auth
       ? { id: auth.id, ticket: auth.tickets[role] }
       : { current: auth.current, proof: auth.proof };
     const out = await post(fetchImpl, `${urlOf(services, role)}/v1/password`, {
-      email: canonicalEmail(email), password, pubkey, holding: encodeHolding(holding), signature, lang, ...extra,
+      email: canonicalEmail(email), password, pubkey, holding: encodeHolding(holding), signature, mldsa65_signature, lang, ...extra,
     });
     if (!out.ok) return out;
   }
@@ -271,35 +293,45 @@ export async function backUpSecret(services: Services, email: string, secret: Ui
  * treat the post-quantum back-up as done (pqstate.ts backedUpElsewhere). A
  * service that kept an older copy would restore it at a reset.
  */
-export async function changePassword(services: Services, email: string, key: Uint8Array, current: string,
+export async function changePassword(services: Services, email: string, secret: Uint8Array, current: string,
   password: string, proof: { factor: string; answer: string; nonce?: string; issued?: number }, lang = '',
   fetchImpl: typeof fetch = fetch): Promise<{ ok: true; deviceHolding: Holding; resetCopy: boolean } | Failure> {
-  const out = await replacePassword(services, email, key, password, { current, proof }, lang, fetchImpl);
+  const out = await replacePassword(services, email, secret, password, { current, proof }, lang, fetchImpl);
   if (!out.ok) return out;
-  const resetCopy = await depositResetCopy(services, email, key, fetchImpl);
+  const resetCopy = await depositResetCopy(services, email, secret, fetchImpl);
   return { ...out, resetCopy };
 }
 
 /* ---------------------------------------------------------------- watching and stopping */
 
 /** Whether a reset is open for this account, asked by a signed-in device. */
-export async function resetStatus(services: Services, email: string, key: Uint8Array,
+export async function resetStatus(services: Services, email: string, secret: Uint8Array,
   fetchImpl: typeof fetch = fetch): Promise<{ open: boolean; id?: string; readyAt?: number; hasCopy: boolean } | null> {
-  const out = await post(fetchImpl, `${services.custodianUrl}/v1/reset/status`, {
-    email: canonicalEmail(email), ...(await keySigned(key, 'status', email, '', new Uint8Array())),
-  });
+  let signed;
+  try {
+    signed = await keySigned(secret, 'status', email, '', new Uint8Array());
+  } catch (err) {
+    if (err instanceof NoPqSeed) return null;
+    throw err;
+  }
+  const out = await post(fetchImpl, `${services.custodianUrl}/v1/reset/status`, { email: canonicalEmail(email), ...signed });
   if (!out.ok) return null;
   return { open: !!out.body.open, id: out.body.id, readyAt: out.body.ready_at ? Number(out.body.ready_at) * 1000 : undefined, hasCopy: !!out.body.has_copy };
 }
 
 /** Stop a reset from a signed-in device, at both services. */
-export async function cancelResetWithKey(services: Services, email: string, key: Uint8Array, id: string,
+export async function cancelResetWithKey(services: Services, email: string, secret: Uint8Array, id: string,
   fetchImpl: typeof fetch = fetch): Promise<boolean> {
   let any = false;
   for (const role of ROLES) {
-    const out = await post(fetchImpl, `${urlOf(services, role)}/v1/reset/cancel`, {
-      email: canonicalEmail(email), id, ...(await keySigned(key, 'cancel', email, id, new Uint8Array())),
-    });
+    let signed;
+    try {
+      signed = await keySigned(secret, 'cancel', email, id, new Uint8Array());
+    } catch (err) {
+      if (err instanceof NoPqSeed) return false;
+      throw err;
+    }
+    const out = await post(fetchImpl, `${urlOf(services, role)}/v1/reset/cancel`, { email: canonicalEmail(email), id, ...signed });
     if (out.ok && out.body.cancelled) any = true;
   }
   return any;

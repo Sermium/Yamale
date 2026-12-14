@@ -35,28 +35,28 @@ async function call<T>(path: string, init: RequestInit, fetchImpl: typeof fetch)
 }
 
 /** This account's own record, date of birth included; null when it has none yet. */
-export async function readMyPerson(key: Uint8Array, address: string, chainId: string,
+export async function readMyPerson(secret: Uint8Array, address: string, chainId: string,
   fetchImpl: typeof fetch = fetch): Promise<Result<Person | null>> {
-  const r = await call<Person>('/v1/people/me', { headers: signedHeaders(key, 'person-read', chainId, address) }, fetchImpl);
+  const r = await call<Person>('/v1/people/me', { headers: signedHeaders(secret, 'person-read', chainId, address) }, fetchImpl);
   return !r.ok && r.status === 404 ? { ok: true, value: null } : r;
 }
 
 /** Save this account's name and date of birth, signed over the address and the exact body. */
-export async function savePerson(key: Uint8Array, address: string, p: Person, chainId: string,
+export async function savePerson(secret: Uint8Array, address: string, p: Person, chainId: string,
   fetchImpl: typeof fetch = fetch): Promise<Result<Person>> {
   const bytes = utf8.encode(JSON.stringify(p));
   return call<Person>('/v1/people/me', {
     method: 'PUT',
-    headers: { ...signedHeaders(key, 'person-save', chainId, `${address}.${sha256Hex(bytes)}`), 'Content-Type': 'application/json' },
+    headers: { ...signedHeaders(secret, 'person-save', chainId, `${address}.${sha256Hex(bytes)}`), 'Content-Type': 'application/json' },
     body: bytes as Uint8Array<ArrayBuffer>,
   }, fetchImpl);
 }
 
 /** The name behind another account; null when it has none or cannot be read. */
-export async function lookupPerson(key: Uint8Array, target: string, chainId: string,
+export async function lookupPerson(secret: Uint8Array, target: string, chainId: string,
   fetchImpl: typeof fetch = fetch): Promise<{ first_name: string; last_name: string } | null> {
   const r = await call<{ first_name: string; last_name: string }>(`/v1/people/${target}`,
-    { headers: signedHeaders(key, 'person-lookup', chainId, target) }, fetchImpl);
+    { headers: signedHeaders(secret, 'person-lookup', chainId, target) }, fetchImpl);
   return r.ok ? r.value : null;
 }
 
@@ -68,11 +68,11 @@ export const fullName = (p: { first_name: string; last_name: string } | null): s
  * Ask the onboarding participant to record this account's country, so the
  * chain can issue its identifier. Devnet only; signed over "<address>:<country>".
  */
-export async function requestOnboarding(key: Uint8Array, address: string, country: string, chainId: string,
+export async function requestOnboarding(secret: Uint8Array, address: string, country: string, chainId: string,
   fetchImpl: typeof fetch = fetch): Promise<{ ok: true; participant: string } | { ok: false; status: number; error: string }> {
   const r = await call<{ participant: string }>('/v1/onboard', {
     method: 'POST',
-    headers: { ...signedHeaders(key, 'onboard', chainId, `${address}:${country}`), 'Content-Type': 'application/json' },
+    headers: { ...signedHeaders(secret, 'onboard', chainId, `${address}:${country}`), 'Content-Type': 'application/json' },
     body: JSON.stringify({ country }),
   }, fetchImpl);
   return r.ok ? { ok: true, participant: String(r.value.participant) } : r;
