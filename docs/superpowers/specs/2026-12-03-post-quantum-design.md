@@ -230,7 +230,7 @@ step 4" are kept as the record of what was approved, and are not built.
 
 - **The card vault moves here from step 3:** its KEM key will come from the new post-quantum account secret, not from the secp256k1 account key.
 
-**Part one built (plan `docs/superpowers/plans/2026-12-12-pq-step4-account-secret.md`, spec `docs/superpowers/specs/2026-12-12-pq-step4-account-secret-design.md`). Not deployed.**
+**Part one built (plan `docs/superpowers/plans/2026-12-12-pq-step4-account-secret.md`, spec `docs/superpowers/specs/2026-12-12-pq-step4-account-secret-design.md`). Deployed on yamale-us 2026-12-12.**
 
 - The account secret version 2 (`0x02 || key || seed`, 65 bytes) is in
   `clients/sdk/src/accountsecret.ts`; every format that carries an account
