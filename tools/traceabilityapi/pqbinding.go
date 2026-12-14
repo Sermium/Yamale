@@ -9,13 +9,16 @@ package main
 // the authority: first write wins, and only governance clears a binding
 // (docs/superpowers/specs/2026-12-14-pq-step4-part4-bindings-on-chain-design.md).
 //
-// So an address's binding is the chain's when it has one, live for good;
-// otherwise its pending claim in this server's file store, live until it
-// expires. A record on file that says "active" (part 3's activation, retired)
-// is not trusted: only the chain makes a binding active.
+// So an address's binding is the chain's when it has one, live for good, and
+// any record on file for it is ignored. Without one it is the record in this
+// server's file store, as before part 4: a pending claim, live until it
+// expires, or a binding this server activated between part 3 and part 4, live
+// until the account binds on chain (the apps send MsgBindPQKeys for it at the
+// next open). Nothing accepted the day before the upgrade is refused after it.
 //
-//	GET  /v1/pq/binding/{address}           public: {binding, state, expires_at}; the chain's binding (state
-//	                                        "active"), else the pending claim; 404 for none or an expired claim
+//	GET  /v1/pq/binding/{address}           public: {binding, state, expires_at, on_chain}; the chain's binding
+//	                                        (state "active", on_chain true), else the record on file (on_chain
+//	                                        false); 404 for none or an expired claim
 //	POST /v1/pq/binding                     the binding, signed by its own keys, and the request signed (pq-claim)
 //	                                        over "<address>.<digest>"; 409 while a different one is live, or
 //	                                        when other keys are bound on chain
@@ -80,20 +83,22 @@ const (
 type pqBinding = pqsig.Binding
 
 // pqRecord is what the server keeps per address, or, for an address bound on
-// chain, the chain's binding in the same shape (state active, no expiry).
+// chain, the chain's binding in the same shape (state active, no expiry,
+// onChain set; onChain is never written to a file).
 type pqRecord struct {
 	Binding     pqBinding `json:"binding"`
 	State       string    `json:"state"`
 	ClaimedAt   int64     `json:"claimed_at"`
 	ExpiresAt   int64     `json:"expires_at,omitempty"`
 	ActivatedAt int64     `json:"activated_at,omitempty"` // part 3's activation; no longer written
+	onChain     bool
 }
 
-// live is whether a record from the file store counts: a pending claim until
-// its seven days have passed. An expired claim is as if nothing were bound,
-// and so is a record that says active, which only the chain can now be.
+// live is whether a record counts: an active one always (on chain, or
+// activated here before part 4), a pending claim until its seven days have
+// passed. An expired claim is as if nothing were bound.
 func (r pqRecord) live(now time.Time) bool {
-	return r.State == pqStatePending && now.Unix() < r.ExpiresAt
+	return r.State == pqStateActive || (r.State == pqStatePending && now.Unix() < r.ExpiresAt)
 }
 
 // pendingUntil is seven days from now, but never past 30 days from the
@@ -107,22 +112,26 @@ func (s *server) pqPath(address string) string {
 }
 
 // loadPq is the address's binding and whether it is live: the chain's, live
-// for good, when it has one; otherwise the claim in the file store, live while
-// pending and unexpired. An error is the server's: the chain or the file could
-// not be read, or the chain's answer did not verify.
+// for good, when it has one; otherwise the record in the file store, live
+// while active or while pending and unexpired. An error is the server's: the
+// chain or the file could not be read, or the chain's answer did not verify.
 func (s *server) loadPq(address string) (pqRecord, bool, error) {
 	b, bound, err := s.chainBinding(context.Background(), address)
 	if err != nil {
 		return pqRecord{}, false, err
 	}
 	if bound {
-		return pqRecord{Binding: b, State: pqStateActive}, true, nil
+		return chainRecord(b), true, nil
 	}
 	rec, err := s.loadPqFile(address)
 	if err != nil {
 		return rec, false, err
 	}
 	return rec, rec.live(s.now()), nil
+}
+
+func chainRecord(b pqsig.Binding) pqRecord {
+	return pqRecord{Binding: b, State: pqStateActive, onChain: true}
 }
 
 // loadPqFile is the address's record in the file store, zero when there is none.
@@ -149,14 +158,18 @@ func (s *server) savePq(rec pqRecord) error {
 	return writeAtomically(s.pqPath(rec.Binding.Address), out)
 }
 
+// pqView is the read route's answer. on_chain tells the apps whether an
+// active binding is the chain's or one this server activated before part 4,
+// which they then send as MsgBindPQKeys.
 type pqView struct {
 	Binding   pqBinding `json:"binding"`
 	State     string    `json:"state"`
 	ExpiresAt int64     `json:"expires_at,omitempty"`
+	OnChain   bool      `json:"on_chain"`
 }
 
 func viewOf(rec pqRecord) pqView {
-	return pqView{Binding: rec.Binding, State: rec.State, ExpiresAt: rec.ExpiresAt}
+	return pqView{Binding: rec.Binding, State: rec.State, ExpiresAt: rec.ExpiresAt, OnChain: rec.onChain}
 }
 
 // GET /v1/pq/binding/{address}: public, as a public key is.
@@ -228,7 +241,7 @@ func (s *server) handlePqClaim(w http.ResponseWriter, r *http.Request) {
 			refuse(w, http.StatusConflict, "this address's post-quantum keys are bound on chain")
 			return
 		}
-		writeJSON(w, http.StatusOK, viewOf(pqRecord{Binding: bound, State: pqStateActive}))
+		writeJSON(w, http.StatusOK, viewOf(chainRecord(bound)))
 		return
 	}
 	s.pqMu.Lock()
@@ -255,8 +268,11 @@ func (s *server) handlePqClaim(w http.ResponseWriter, r *http.Request) {
 	case !same:
 		refuse(w, http.StatusConflict, "other post-quantum keys are already bound to this address")
 		return
-	default: // live, so pending: renewed
+	case rec.State == pqStatePending:
 		rec.ExpiresAt = pendingUntil(rec, now)
+	default: // active here before part 4: answered as it is
+		writeJSON(w, http.StatusOK, viewOf(rec))
+		return
 	}
 	if err := s.savePq(rec); err != nil {
 		serverFault(w, err)

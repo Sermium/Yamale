@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -95,6 +96,10 @@ func TestBothSignaturesPassWithAPendingOrAnActiveBinding(t *testing.T) {
 		w := upload(t, s, staff, seedA)
 		require.Equal(t, http.StatusCreated, w.Code, state+": "+w.Body.String())
 	}
+	s, staff := requiredServer(t)
+	bindOnChain(s, staff, seedA)
+	w := upload(t, s, staff, seedA)
+	require.Equal(t, http.StatusCreated, w.Code, "on chain: "+w.Body.String())
 }
 
 func TestTheRuleCoversRequestsCheckedBySigner(t *testing.T) {
@@ -176,16 +181,43 @@ func TestTheChainsKeyGovernsOverAPendingClaim(t *testing.T) {
 	require.Equal(t, http.StatusCreated, upload(t, s, staff, seedA).Code)
 }
 
-// A record on file that says active (part 3's activation) is not trusted:
-// only the chain makes a binding active now.
-func TestAnActiveRecordOnFileIsNotTrusted(t *testing.T) {
+// An account activated at the API between part 3 and part 4 stays live, as
+// the day before, until it binds on chain; then the chain's key governs.
+func TestAnActiveRecordOnFileStaysLiveUntilBoundOnChain(t *testing.T) {
 	s, staff := requiredServer(t)
-	require.NoError(t, s.savePq(pqRecord{Binding: pqsigtest.SignBinding(staff, seedA), State: pqStateActive, ClaimedAt: testNow.Unix(), ActivatedAt: testNow.Unix()}))
-	w := upload(t, s, staff, seedA)
+	// Claimed and activated 90 days ago, long past any pending window.
+	long := testNow.Add(-90 * 24 * time.Hour).Unix()
+	require.NoError(t, s.savePq(pqRecord{Binding: pqsigtest.SignBinding(staff, seedA), State: pqStateActive, ClaimedAt: long, ActivatedAt: long}))
+	require.Equal(t, http.StatusCreated, upload(t, s, staff, seedA).Code)
+	require.Equal(t, http.StatusUnauthorized, upload(t, s, staff, seedB).Code)
+	code, v := readPq(t, s, addrOf(staff))
+	require.Equal(t, http.StatusOK, code)
+	require.Equal(t, pqStateActive, v.State)
+	require.False(t, readOnChain(t, s, addrOf(staff)), "active at the API, not yet on chain: the apps move it")
+
+	// Claims behave as before part 4: the same keys are answered, others refused.
+	same, other := pqsigtest.SignBinding(staff, seedA), pqsigtest.SignBinding(staff, seedB)
+	require.Equal(t, http.StatusOK, claimPq(t, s, staff, same))
+	body, _ := json.Marshal(other)
+	r := sign(t, request(http.MethodPost, "/v1/pq/binding", body), staff, "pq-claim", other.Address+"."+other.Digest(), s.now().Unix())
+	w := serve(s, r)
+	require.Equal(t, http.StatusConflict, w.Code)
+	require.Contains(t, w.Body.String(), "other post-quantum keys are already bound to this address")
+	rec, err := s.loadPqFile(addrOf(staff))
+	require.NoError(t, err)
+	require.Equal(t, pqStateActive, rec.State, "the record on file is unchanged")
+	require.Equal(t, same.Digest(), rec.Binding.Digest())
+
+	// Bound on chain with other keys (after a governance clear, say): the
+	// chain's key governs and the record on file is ignored.
+	bindOnChain(s, staff, seedB)
+	w = upload(t, s, staff, seedA)
 	require.Equal(t, http.StatusUnauthorized, w.Code)
-	require.Contains(t, w.Body.String(), "this account's post-quantum claim has lapsed")
-	code, _ := readPq(t, s, addrOf(staff))
-	require.Equal(t, http.StatusNotFound, code)
+	require.Contains(t, w.Body.String(), "this request is not signed with the account's post-quantum key")
+	require.Equal(t, http.StatusCreated, upload(t, s, staff, seedB).Code)
+	_, v = readPq(t, s, addrOf(staff))
+	require.Equal(t, other.Digest(), v.Binding.Digest())
+	require.True(t, readOnChain(t, s, addrOf(staff)))
 }
 
 // A chain that cannot be asked, or that answers a binding which does not

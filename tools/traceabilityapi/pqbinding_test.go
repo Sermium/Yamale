@@ -54,11 +54,18 @@ func readPq(t *testing.T, s *server, address string) (int, pqView) {
 	return w.Code, v
 }
 
-func activatePq(t *testing.T, s *server, k *secp256k1PrivKey, address, digest string) int {
+// readOnChain is the read route's on_chain field for address; it fails the
+// test when the field is missing or not a boolean.
+func readOnChain(t *testing.T, s *server, address string) bool {
 	t.Helper()
-	body, _ := json.Marshal(map[string]string{"digest": digest})
-	r := sign(t, request(http.MethodPost, "/v1/pq/binding/"+address+"/activate", body), k, "pq-activate", address+"."+digest, s.now().Unix())
-	return serve(s, r).Code
+	w := serve(s, request(http.MethodGet, "/v1/pq/binding/"+address, nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	var raw map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+	require.Contains(t, raw, "on_chain")
+	var onChain bool
+	require.NoError(t, json.Unmarshal(raw["on_chain"], &onChain))
+	return onChain
 }
 
 // A clock the test moves.
@@ -300,9 +307,11 @@ func TestTheReadRouteAnswersTheChainFirst(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &view))
 	require.Equal(t, bound, view.Binding)
 	require.NoError(t, pqsig.VerifyBinding(view.Binding, bound.Address))
+	require.True(t, readOnChain(t, s, bound.Address))
 
 	code, v := readPq(t, s, addrOf(waiting))
 	require.Equal(t, http.StatusOK, code)
+	require.False(t, readOnChain(t, s, addrOf(waiting)))
 	require.Equal(t, pqStatePending, v.State)
 	require.Equal(t, testNow.Add(time.Hour).Unix(), v.ExpiresAt)
 

@@ -114,14 +114,20 @@ func signPQ(t *testing.T, r *http.Request, seed []byte, purpose, subject string,
 	return r
 }
 
-// bindPq binds k to seed's keys directly: active is on the (fake) chain, as
-// MsgBindPQKeys leaves it; pending is a claim in the file store.
+// bindPq stores k's binding to seed's keys in the file store, in the given
+// state: pending, or active as part 3's activation left it.
 func bindPq(t *testing.T, s *server, k *secp256k1PrivKey, seed []byte, state string, expiresAt int64) {
 	t.Helper()
-	b := pqsigtest.SignBinding(k, seed)
+	rec := pqRecord{Binding: pqsigtest.SignBinding(k, seed), State: state, ClaimedAt: s.now().Unix(), ExpiresAt: expiresAt}
 	if state == pqStateActive {
-		onChain(s).held[b.Address] = b
-		return
+		rec.ActivatedAt = s.now().Unix()
 	}
-	require.NoError(t, s.savePq(pqRecord{Binding: b, State: state, ClaimedAt: s.now().Unix(), ExpiresAt: expiresAt}))
+	require.NoError(t, s.savePq(rec))
+}
+
+// bindOnChain binds k to seed's keys on the (fake) chain, as MsgBindPQKeys does.
+func bindOnChain(s *server, k *secp256k1PrivKey, seed []byte) pqsig.Binding {
+	b := pqsigtest.SignBinding(k, seed)
+	onChain(s).held[b.Address] = b
+	return b
 }
