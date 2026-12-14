@@ -123,6 +123,14 @@ instead of the activate request:
    chain), `conflict` (other keys on chain), `unreachable` (anything else; the
    claim stays pending and the next open tries again).
 
+The accounts page has no chain connection, so it claims and backs the seed
+up but leaves the transaction to the account's next open in Pay or Jewels
+(decided during the build, 2026-12-14). Pay accounts are sponsored through the
+same `/v1/sponsor` route as Jewels; Pay reaches it through a new gate route,
+`/api/accounts/v1/sponsor`, with the limits of its neighbours. An open waits
+at most five seconds for the activation and otherwise carries on: the account
+already signs with its pending claim, and the next open retries.
+
 The SDK gains the message's encoder and the query's reader; the shared
 vectors (`testdata/vectors/pq-account.json`) prove the bytes the apps sign are
 the bytes the chain checks.
