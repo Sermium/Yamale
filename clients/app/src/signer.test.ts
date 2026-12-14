@@ -39,3 +39,22 @@ test('a failed first open leaves the secret as it was', async () => {
   const signer = await signerWith(secretV2(key(), seed(3)), Promise.resolve(null));
   assert.ok((await signer.apiHeaders('requests-read', 'a'))['X-Yamale-PQ-Signature']);
 });
+
+test('withSecret waits for the first open and then signs with the version 2 secret', async () => {
+  let done!: (s: Uint8Array) => void;
+  const signer = await signerWith(key(), new Promise<Uint8Array | null>((r) => { done = r; }));
+  const v2 = secretV2(key(), seed(5));
+  let seen: Uint8Array | null = null;
+  const call = signer.withSecret((s) => { seen = s.slice(); return 'ok'; });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(seen, null); // still waiting
+  done(v2.slice());
+  assert.equal(await call, 'ok');
+  assert.deepEqual(seen, v2);
+});
+
+test('dispose zeroes the secret and signing stops', async () => {
+  const signer = await signerWith(secretV2(key(), seed(2)));
+  signer.dispose();
+  await assert.rejects(signer.withSecret(() => 1), NoPqSeed);
+});

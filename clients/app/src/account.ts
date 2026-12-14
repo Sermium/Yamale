@@ -139,8 +139,8 @@ export interface Details { firstName: string; lastName: string; country: string;
  * The name to show, from the profile every Yamale app shares; the name this
  * device remembers, or the email, when the profile cannot be read.
  */
-async function nameFor(privateKey: Uint8Array, address: string, email: string): Promise<string> {
-  const r = await readMyPerson(privateKey, address, CHAIN_ID).catch(() => null);
+async function nameFor(signer: Signer, address: string, email: string): Promise<string> {
+  const r = await signer.withSecret((secret) => readMyPerson(secret, address, CHAIN_ID)).catch(() => null);
   const name = r && r.ok ? fullName(r.value) : null;
   if (name) { rememberName(address, name); return name; }
   return nameOf(address, email);
@@ -166,6 +166,12 @@ function leaveResetCopy(privateKey: Uint8Array): void {
  * started one: the session keeps a copy of the account secret and swaps it for
  * the one the first open produces, which the API requests sign with.
  */
+/** The signer with its profile name read from the shared profile (signed through the signer, so after the first open). */
+async function named(signer: Signer, address: string): Promise<Signer> {
+  signer.profile = { ...signer.profile, name: await nameFor(signer, address, signer.profile.email) };
+  return signer;
+}
+
 async function fromKey(privateKey: Uint8Array, profile: Profile, opening: Promise<Uint8Array | null> | null = null): Promise<Signer> {
   leaveResetCopy(privateKey);
   // The account secret of either version. The chain signs with its secp256k1
@@ -247,12 +253,15 @@ export async function signUp(email: string, details: Details, password: string, 
     updateAccount({ protection: 'enrolled' });
   }
   const address = made.account.address;
-  await savePerson(made.privateKey, address, {
-    first_name: details.firstName.trim(), last_name: details.lastName.trim(), birth_date: details.birthDate ?? '',
-  }, CHAIN_ID).catch(() => undefined);
-  if (details.country) await requestOnboarding(made.privateKey, address, details.country, CHAIN_ID).catch(() => undefined);
+  // The first open claims the account's post-quantum key; the person save and
+  // the onboarding request are signed with it, so they wait for it.
   const opening = firstOpen(made.privateKey, password, true);
-  return fromKey(made.privateKey, profile, opening);
+  const signer = await fromKey(made.privateKey, profile, opening);
+  await signer.withSecret((secret) => savePerson(secret, address, {
+    first_name: details.firstName.trim(), last_name: details.lastName.trim(), birth_date: details.birthDate ?? '',
+  }, CHAIN_ID)).catch(() => undefined);
+  if (details.country) await signer.withSecret((secret) => requestOnboarding(secret, address, details.country, CHAIN_ID)).catch(() => undefined);
+  return signer;
 }
 
 /**
@@ -267,7 +276,7 @@ export async function signIn(email: string, password: string): Promise<SignInSte
     try {
       const key = await unlockAccount(local, password);
       const opening = firstOpen(key, password);
-      return { kind: 'done', signer: await fromKey(key, { name: await nameFor(key, local.address, local.email), email: local.email }, opening) };
+      return { kind: 'done', signer: await named(await fromKey(key, { name: '', email: local.email }, opening), local.address) };
     } catch (err) {
       if (err instanceof WrongPassword) return { kind: 'failed', reason: 'wrong' };
       throw err;
@@ -327,14 +336,14 @@ export async function finishSignIn(step: Extract<SignInStep, { kind: 'code' }>, 
     updateAccount({ protection: 'enrolled' });
   }
   const opening = firstOpen(out.privateKey, step.password);
-  const signer = await fromKey(out.privateKey, { name: await nameFor(out.privateKey, out.address, step.email), email: step.email }, opening);
+  const signer = await named(await fromKey(out.privateKey, { name: '', email: step.email }, opening), out.address);
   return { kind: 'done', signer, ...(step.previous ? { previous: step.previous } : {}) };
 }
 
 /** A session for an account handed over by accounts.yamaletech.com with its open key. */
 export async function signerFromHandoff(address: string, email: string, key: Uint8Array): Promise<Signer> {
   look(key);
-  return fromKey(key, { name: await nameFor(key, address, email), email });
+  return named(await fromKey(key, { name: '', email }, null), address);
 }
 
 /* ------------------------------------------------ biometrics (shared/account/biometric.ts) */
@@ -346,7 +355,7 @@ export async function biometricUnlock(): Promise<Signer | null> {
   const key = await unlockWithBiometrics(local.address);
   if (!key) return null;
   look(key);
-  return fromKey(key, { name: await nameFor(key, local.address, local.email), email: local.email });
+  return named(await fromKey(key, { name: '', email: local.email }, null), local.address);
 }
 
 /** Biometrics on, after the password proves itself once more. */
@@ -404,7 +413,7 @@ export class Signer {
   private secret: Uint8Array | null;
   private opened: Promise<void>;
 
-  constructor(readonly profile: Profile, private readonly wallet: OfflineDirectSigner,
+  constructor(public profile: Profile, private readonly wallet: OfflineDirectSigner,
     private readonly key: Uint8Array | null, secret: Uint8Array | null = null,
     opening: Promise<Uint8Array | null> | null = null) {
     this.secret = secret;
@@ -431,12 +440,27 @@ export class Signer {
   async apiHeaders(purpose: TraceabilityPurpose, subject: string): Promise<Record<string, string>> {
     // A request made right after sign-in waits for the first open, so it
     // carries the seed the open produced; the secret is read after the wait.
+    return this.withSecret((secret) => signedHeaders(secret, purpose, CHAIN_ID, subject));
+  }
+
+  /**
+   * The one path that reaches the secret for an API call: waits for the first
+   * open, then hands the newest secret (a dead seed dropped) to `use`. A phrase
+   * account has no seed to sign with and is refused here (NoPqSeed), as the API
+   * would refuse it. `use` must not keep the secret.
+   */
+  async withSecret<T>(use: (secret: Uint8Array) => T | Promise<T>): Promise<T> {
     await this.opened;
-    // A phrase account has no seed to sign with: it is refused here (NoPqSeed),
-    // as the API would refuse it.
     if (!this.secret) throw new NoPqSeed();
     this.secret = heldSecret(this.secret);
-    return signedHeaders(this.secret, purpose, CHAIN_ID, subject);
+    return use(this.secret);
+  }
+
+  /** Zero this session's copies of the keys; it signs nothing afterwards. */
+  dispose(): void {
+    this.secret?.fill(0);
+    this.secret = null;
+    this.key?.fill(0);
   }
 
   /** Whether this is an old account of this app, with a phrase, rather than a shared one. */

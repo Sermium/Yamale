@@ -104,7 +104,7 @@ export function App() {
       <div className="phone__screen">
         {signer ? (
           <>
-            <Header profile={signer.profile} onSignOut={() => { signOut(); setSigner(null); }} />
+            <Header profile={signer.profile} onSignOut={() => { signOut(); signer.dispose(); setSigner(null); }} />
             <main className="screen">
               <PqKeyBanner className="notice" buttonClass="primary" fieldClass=""
                            onSignInWithYamale={canSignInWithYamale() ? () => signInWithYamale('/app/') : undefined} />
@@ -114,7 +114,7 @@ export function App() {
               {screen === 'pay' && <Transfer signer={signer} />}
               {screen === 'change' && <Exchange signer={signer} />}
               {screen === 'contacts' && <Contacts />}
-              {screen === 'settings' && <Settings signer={signer} onClosed={() => { signOut(); setSigner(null); }} />}
+              {screen === 'settings' && <Settings signer={signer} onClosed={() => { signOut(); signer.dispose(); setSigner(null); }} />}
             </main>
             <TabBar current={screen} onChange={setScreen} />
           </>
