@@ -35,7 +35,54 @@ running chain rather than the tree.
 
 ---
 
-## one-identifier-one-animal, applied 2026-10-12
+## Partner referral on the legal platform, live 2026-12-13 and 2026-12-14
+
+Not chain work: it lives in the private `yamale-alliance` repository (V2 of
+yamalelegal, `vps-local-prep`, released to `legal/main`), and is recorded here
+because this is the backlog. **Live on both sites** (www.yamalelegal.com and
+www.yamalelegal.global, one release serving both by Host), release
+`20261214-tiles`. The first partner's link is `?partner=<slug>`.
+
+- **Capture and tagging.** `/api/partner/hit` sets a 60-day cookie; a new
+  account is stamped with the partner; the admin report is
+  `/admin-panel/partners`. **A tag is a claim, not proof**: anyone can append
+  the parameter to a link, so the tag only says "arrived through this link",
+  and an admin can tag or clear an account by hand (the tag overrides).
+- **Commission** (migration 0038): a rate per partner, a start date and a hold,
+  all set by an admin. It is the rate times **net cash** per payment (money
+  actually paid, less refunds, less the part covered by credit), only for
+  payments on or after the start date, payable once the payment is `hold` days
+  old (default 7). The hold applies to every payment, renewals included — the
+  owner's wording was "first payment only after the refund window", read as
+  every payment, and the owner has not corrected it.
+- **Payout ledger** (migration 0039): a payout is recorded, never edited or
+  deleted; it is **voided with a reason**, which restores what was owed.
+  Outstanding is everything payable to date less the payouts not voided. The
+  server refuses (409) a payout larger than outstanding; that is a guard, not
+  a lock, so two admins recording at once could still overpay. Amounts are USD
+  to the cent. Audit actions `partner.tag`, `partner.update`,
+  `partner.payout`, `partner.payout_void`. A CSV export of payouts exists.
+- **Checked 2026-12-14**: the three SQL test files and a vitest scenario on a
+  throwaway local Postgres (payable, hold, refusal, record, void); then the
+  live admin page end to end with one fake payment, a recorded and a voided
+  payout, the over-payment refusal and the CSV, every test row deleted
+  afterwards (the audit rows stay). The numbers have **not** been run on a real
+  purchase.
+
+**Open:**
+
+- **No real payout has happened.** The only fully honest test is a first real
+  purchase on a tagged account and a payout after its hold, earliest 7 days
+  after that purchase.
+- **Net cash is only as good as the payment facts.** A refund in another
+  currency than the payment is not converted, and a payment missing its USD
+  amount counts as zero.
+- **The hold on renewals** (above) is the owner's to confirm.
+- **Terms were set by SQL** for the first partner, so no audit row records them;
+  later changes go through the admin form and are audited.
+- Admin pages log React error 418 (a hydration text mismatch) in the console;
+  no visible effect, not investigated, not known to predate this work.
+
 
 **Live and checked against the network on 2026-10-12**, height 796,281
 (proposal 31): x/herd indexes national identifiers and transponder codes in
