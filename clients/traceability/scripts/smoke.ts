@@ -20,6 +20,7 @@ import {
 } from '../../sdk/src/jewelreads.ts';
 import { secretV2 } from '../../sdk/src/accountsecret.ts';
 import { bindingDigest, newPqSeed, signBinding } from '../../sdk/src/pqbinding.ts';
+import { BIND_PQ_GAS, bindMessage } from '../../sdk/src/pqchain.ts';
 import { sha256Hex, signedHeaders } from '../../sdk/src/traceabilityauth.ts';
 import { ChainSigner, type EncodeObject, type SubmitResult } from '../../sdk/src/signing.ts';
 
@@ -49,10 +50,10 @@ ${failed} check(s) failed; ${why}`);
   process.exit(1);
 }
 
-async function send(key: Uint8Array, messages: EncodeObject[], granter?: string): Promise<SubmitResult> {
+async function send(key: Uint8Array, messages: EncodeObject[], granter?: string, gas = JEWEL_GAS): Promise<SubmitResult> {
   const wallet = await DirectSecp256k1Wallet.fromKey(key, 'yml');
   const signer = new ChainSigner(wallet, { rpcUrl: RPC, chainId: CHAIN, ...(granter ? { feeGranter: granter } : {}) });
-  try { return await signer.submit(messages, '', JEWEL_GAS); } finally { signer.disconnect(); }
+  try { return await signer.submit(messages, '', gas); } finally { signer.disconnect(); }
 }
 const rawOf = (r: SubmitResult) => r.error?.raw ?? r.raw.rawLog ?? '';
 
@@ -71,10 +72,13 @@ function eventValue(r: SubmitResult, type: string, key: string): string {
  * secret, and claims its binding before its first signed request.
  *
  * The staff account (fixedSeed) also activates its binding, as an app does once
- * the seed is backed up (shared/account/pqclient.ts activateBinding): a pending
- * claim can be renewed only for 30 days from its first claim, and an active one
- * is simply confirmed by every later claim of the same keys. The activation
- * carries both signatures, so it exercises pq-activate too.
+ * the seed is backed up (shared/account/pqclient.ts activateBinding): it is
+ * sponsored, then binds its keys on chain with MsgBindPQKeys, the sponsor as
+ * fee granter. A pending claim can be renewed only for 30 days from its first
+ * claim; a binding on chain is answered by every later claim of the same keys,
+ * and binding the same keys again succeeds without a write, so every run after
+ * the first passes the same way. The read route must then say the binding is
+ * the chain's: state "active", on_chain true.
  */
 async function openAccount(key: Uint8Array, fixedSeed?: Uint8Array): Promise<Uint8Array> {
   const seed = fixedSeed ?? newPqSeed();
@@ -101,14 +105,19 @@ async function openAccount(key: Uint8Array, fixedSeed?: Uint8Array): Promise<Uin
   }
   check(`the binding of ${who} is claimed`, status >= 200 && status < 300, `HTTP ${status}${error ? ` ${error}` : ''}`);
   if (fixedSeed && digest && status >= 200 && status < 300) {
-    // An activation of the binding that is already active answers 200 as well.
-    const res = await fetch(`${API}/v1/pq/binding/${encodeURIComponent(who)}/activate`, {
-      method: 'POST',
-      headers: { ...signedHeaders(secret, 'pq-activate', CHAIN, `${who}.${digest}`), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ digest }),
-    }).catch(() => null);
-    const body = res && !res.ok ? await res.json().catch(() => ({})) : {};
-    check(`the binding of ${who} is active`, !!res?.ok, `HTTP ${res?.status ?? 0}${body?.error ? ` ${body.error}` : ''}`);
+    // The sponsor's allowance (list 5 on) covers MsgBindPQKeys; an account
+    // sponsored already answers {already: true} with the same granter.
+    const s = await sponsor(key, secret).catch((e) => ({ status: 0, body: { error: String(e) } }));
+    const granter = typeof s.body?.granter === 'string' ? s.body.granter : '';
+    check(`${who} is sponsored to bind its keys`, s.status === 200 && granter !== '', `HTTP ${s.status} ${JSON.stringify(s.body)}`);
+    if (granter) {
+      const bound = await send(key, [bindMessage(binding, who)], granter, BIND_PQ_GAS);
+      check(`${who} binds its post-quantum keys on chain`, bound.succeeded, rawOf(bound));
+    }
+    const res = await fetch(`${API}/v1/pq/binding/${encodeURIComponent(who)}`).catch(() => null);
+    const view = res?.ok ? await res.json().catch(() => ({})) : {};
+    check(`the binding of ${who} is active on chain`, view?.state === 'active' && view?.on_chain === true,
+      `HTTP ${res?.status ?? 0} state ${String(view?.state)} on_chain ${String(view?.on_chain)}`);
   }
   return secret;
 }
