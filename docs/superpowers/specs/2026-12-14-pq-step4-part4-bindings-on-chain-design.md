@@ -103,7 +103,9 @@ the owner votes.
   deleted.
 - **The sponsor pays for it.** `/blockchain.alias.v1.MsgBindPQKeys` joins
   `ownerMessages`, `ownerList` becomes 5, and existing allowances are re-granted
-  once through the existing mechanism.
+  once through the existing mechanism. Every sponsor answer carries `list`
+  (`ownerList`), and the apps record that number, not their own constant; an
+  answer without it is recorded as stale, so the app asks again.
 - `pq-binding-clear` refuses a binding that is on chain and prints the
   governance message to propose instead.
 
