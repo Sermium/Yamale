@@ -98,6 +98,8 @@ export const CHAIN_MESSAGE_TYPES: ReadonlyArray<[string, GeneratedType]> = [
   // Freezing and recovering stolen assets
   ['/blockchain.alias.v1.MsgRegisterAlias', alias.MsgRegisterAlias],
   ['/blockchain.alias.v1.MsgRotateAlias', alias.MsgRotateAlias],
+  ['/blockchain.alias.v1.MsgBindPQKeys', alias.MsgBindPQKeys],
+  ['/blockchain.alias.v1.MsgClearPQBinding', alias.MsgClearPQBinding],
   ['/blockchain.alias.v1.MsgSetJurisdiction', alias.MsgSetJurisdiction],
   ['/blockchain.alias.v1.MsgRegisterViewingKey', alias.MsgRegisterViewingKey],
   ['/blockchain.alias.v1.MsgRevokeViewingKey', alias.MsgRevokeViewingKey],
