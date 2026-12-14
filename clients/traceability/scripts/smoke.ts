@@ -69,25 +69,47 @@ function eventValue(r: SubmitResult, type: string, key: string): string {
  * The API wants an ML-DSA-65 signature beside the secp256k1 one, by the key in
  * the address's binding. A throwaway account gets a fresh seed, a version 2
  * secret, and claims its binding before its first signed request.
+ *
+ * The staff account (fixedSeed) also activates its binding, as an app does once
+ * the seed is backed up (shared/account/pqclient.ts activateBinding): a pending
+ * claim can be renewed only for 30 days from its first claim, and an active one
+ * is simply confirmed by every later claim of the same keys. The activation
+ * carries both signatures, so it exercises pq-activate too.
  */
 async function openAccount(key: Uint8Array, fixedSeed?: Uint8Array): Promise<Uint8Array> {
   const seed = fixedSeed ?? newPqSeed();
   const secret = secretV2(key, seed);
   const binding = signBinding(key, seed);
   const digest = bindingDigest(binding);
+  const who = addr(key);
   let status = 0;
+  let error = '';
   if (digest) {
     const res = await fetch(`${API}/v1/pq/binding`, {
       method: 'POST',
-      headers: { ...signedHeaders(secret, 'pq-claim', CHAIN, `${addr(key)}.${digest}`), 'Content-Type': 'application/json' },
+      headers: { ...signedHeaders(secret, 'pq-claim', CHAIN, `${who}.${digest}`), 'Content-Type': 'application/json' },
       body: JSON.stringify(binding),
     }).catch(() => null);
     status = res?.status ?? 0;
+    if (res && !res.ok) error = String((await res.json().catch(() => ({})))?.error ?? '');
   }
   if (status === 409 && fixedSeed) {
-    stop(`another key is bound to ${addr(key)} (the claim answered 409): set STAFF_PQ_SEED to its 32-byte seed in hex`);
+    // tools/traceabilityapi/pqbinding.go handlePqClaim answers 409 in two cases.
+    stop(`the claim of ${who}'s binding answered 409 (${error || 'no detail'}): either other keys are bound to it `
+      + '(set STAFF_PQ_SEED to their 32-byte seed in hex), or these keys stayed pending for 30 days without being '
+      + 'activated (an operator has to clear the binding)');
   }
-  check(`the binding of ${addr(key)} is claimed`, status >= 200 && status < 300, `HTTP ${status}`);
+  check(`the binding of ${who} is claimed`, status >= 200 && status < 300, `HTTP ${status}${error ? ` ${error}` : ''}`);
+  if (fixedSeed && digest && status >= 200 && status < 300) {
+    // An activation of the binding that is already active answers 200 as well.
+    const res = await fetch(`${API}/v1/pq/binding/${encodeURIComponent(who)}/activate`, {
+      method: 'POST',
+      headers: { ...signedHeaders(secret, 'pq-activate', CHAIN, `${who}.${digest}`), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ digest }),
+    }).catch(() => null);
+    const body = res && !res.ok ? await res.json().catch(() => ({})) : {};
+    check(`the binding of ${who} is active`, !!res?.ok, `HTTP ${res?.status ?? 0}${body?.error ? ` ${body.error}` : ''}`);
+  }
   return secret;
 }
 

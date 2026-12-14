@@ -58,3 +58,16 @@ test('dispose zeroes the secret and signing stops', async () => {
   signer.dispose();
   await assert.rejects(signer.withSecret(() => 1), NoPqSeed);
 });
+
+test('a stalled first open holds withSecret only until the wait runs out, then the held secret signs', async () => {
+  const never = new Promise<Uint8Array | null>(() => { /* never settles */ });
+  const k = key();
+  const signer = new Signer(profile, await DirectSecp256k1Wallet.fromKey(k, 'yml'), k, secretV2(key(), seed(4)), never, 50);
+  const started = Date.now();
+  assert.equal(await signer.withSecret((s) => s.length), 65);
+  assert.ok(Date.now() - started < 2_000, 'not held past the wait');
+  // A version 1 secret held when the wait runs out gets the usual refusal when it signs.
+  const k1 = key();
+  const v1 = new Signer(profile, await DirectSecp256k1Wallet.fromKey(k1, 'yml'), k1, key(), never, 50);
+  await assert.rejects(v1.apiHeaders('requests-read', 'a'), NoPqSeed);
+});

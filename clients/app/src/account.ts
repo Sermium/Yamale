@@ -39,7 +39,9 @@ import {
 import { signedHeaders, type TraceabilityPurpose } from '../../sdk/src/traceabilityauth.ts';
 import { signingKey } from '../../sdk/src/accountsecret.ts';
 import { NoPqSeed } from '../../sdk/src/pqsign.ts';
-import { forgetPq, heldSecret, lookOnly, startFirstOpen, type PqContext } from '../../shared/account/pqstate.ts';
+import {
+  FIRST_OPEN_WAIT_MS, forgetPq, heldSecret, lookOnly, startFirstOpen, waitForFirstOpen, type PqContext,
+} from '../../shared/account/pqstate.ts';
 
 /** The account services, reached through this host like every Yamale app. */
 const SERVICES: Services = { custodianUrl: '/api/custodian', recoveryUrl: '/api/recovery' };
@@ -161,17 +163,36 @@ function leaveResetCopy(privateKey: Uint8Array): void {
     .finally(() => copy.fill(0));
 }
 
+/** How long sign-in waits for the shared profile's name before it shows the one this device remembers. */
+const NAME_WAIT_MS = 5_000;
+
+/**
+ * The signer with its profile name read from the shared profile (signed
+ * through the signer, so after the first open). Sign-in waits for the read at
+ * most NAME_WAIT_MS, then goes on with the name this device remembers, or the
+ * email; a read that finishes later still updates the signer's profile (read
+ * by every screen when it needs the name) and is remembered for next time.
+ */
+async function named(signer: Signer, address: string): Promise<Signer> {
+  const email = signer.profile.email;
+  const reading = nameFor(signer, address, email);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), NAME_WAIT_MS); });
+  const name = await Promise.race([reading, late]).finally(() => clearTimeout(timer));
+  if (name !== null) {
+    signer.profile = { ...signer.profile, name };
+  } else {
+    signer.profile = { ...signer.profile, name: nameOf(address, email) };
+    void reading.then((later) => { signer.profile = { ...signer.profile, name: later }; });
+  }
+  return signer;
+}
+
 /**
  * `opening` is the first open in flight (firstOpen below), when this sign-in
  * started one: the session keeps a copy of the account secret and swaps it for
  * the one the first open produces, which the API requests sign with.
  */
-/** The signer with its profile name read from the shared profile (signed through the signer, so after the first open). */
-async function named(signer: Signer, address: string): Promise<Signer> {
-  signer.profile = { ...signer.profile, name: await nameFor(signer, address, signer.profile.email) };
-  return signer;
-}
-
 async function fromKey(privateKey: Uint8Array, profile: Profile, opening: Promise<Uint8Array | null> | null = null): Promise<Signer> {
   leaveResetCopy(privateKey);
   // The account secret of either version. The chain signs with its secp256k1
@@ -409,13 +430,14 @@ export class Signer {
    * `key` is the secp256k1 key (null for a phrase account). `secret` is this
    * session's own copy of the account secret, which carries the post-quantum
    * seed; `opening` is the first open in flight, whose result replaces it.
+   * `waitMs` bounds how long a signed call waits for it (tests shorten it).
    */
   private secret: Uint8Array | null;
   private opened: Promise<void>;
 
   constructor(public profile: Profile, private readonly wallet: OfflineDirectSigner,
     private readonly key: Uint8Array | null, secret: Uint8Array | null = null,
-    opening: Promise<Uint8Array | null> | null = null) {
+    opening: Promise<Uint8Array | null> | null = null, private readonly waitMs: number = FIRST_OPEN_WAIT_MS) {
     this.secret = secret;
     this.opened = (opening ?? Promise.resolve(null)).then((next) => {
       if (!next) return;
@@ -445,12 +467,14 @@ export class Signer {
 
   /**
    * The one path that reaches the secret for an API call: waits for the first
-   * open, then hands the newest secret (a dead seed dropped) to `use`. A phrase
-   * account has no seed to sign with and is refused here (NoPqSeed), as the API
-   * would refuse it. `use` must not keep the secret.
+   * open (at most waitMs: a stalled one does not hold the call for ever, and
+   * whatever secret is held then signs), then hands the newest secret (a dead
+   * seed dropped) to `use`. A phrase account has no seed to sign with and is
+   * refused here (NoPqSeed), as the API would refuse it. `use` must not keep
+   * the secret.
    */
   async withSecret<T>(use: (secret: Uint8Array) => T | Promise<T>): Promise<T> {
-    await this.opened;
+    await waitForFirstOpen(this.opened, this.waitMs);
     if (!this.secret) throw new NoPqSeed();
     this.secret = heldSecret(this.secret);
     return use(this.secret);

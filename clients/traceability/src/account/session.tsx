@@ -23,7 +23,9 @@ import { takeHandoffKey } from '../../../shared/account/handoff.ts';
 import { addressOfPublicKey, compressedPublicKey } from '../../../sdk/src/jewel.ts';
 import { isCodeRefusal } from '../../../shared/account/signin.ts';
 import { depositResetCopy } from '../../../shared/account/reset.ts';
-import { forgetPq, heldSecret, lookOnly, startFirstOpen, subscribePq, type PqContext } from '../../../shared/account/pqstate.ts';
+import {
+  forgetPq, heldSecret, lookOnly, startFirstOpen, subscribePq, waitForFirstOpen, type PqContext,
+} from '../../../shared/account/pqstate.ts';
 import { secretSeed, signingKey } from '../../../sdk/src/accountsecret.ts';
 
 /** The sponsor's current message list version (traceabilityapi ownerList). */
@@ -176,8 +178,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return use(k);
   }, [touch, held]);
 
+  // Both wait for the first open at most FIRST_OPEN_WAIT_MS (pqstate.ts): a
+  // stalled one must not hold a signed call for ever. Whatever secret is held
+  // then signs; a version 1 one gets the usual refusal.
   const withSecret = useCallback(async <T,>(use: (secret: Uint8Array) => T | Promise<T>): Promise<T> => {
-    await firstOpenRef.current;
+    await waitForFirstOpen(firstOpenRef.current);
     const k = held();
     if (!k) throw new Error('locked');
     touch();
@@ -191,7 +196,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // The binding is claimed before the first signed request. A secret that is
     // still version 1 once the first open is over has none (no network, or
     // another copy's key won): the API would refuse the request, so none is sent.
-    await firstOpenRef.current;
+    await waitForFirstOpen(firstOpenRef.current);
     const k = held();
     if (!k) return 'refused' as const;
     if (secretSeed(k) === null) return 'no-pq-key' as const;

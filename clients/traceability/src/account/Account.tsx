@@ -403,29 +403,38 @@ export function UnlockForm({ onDone }: { onDone?: () => void }) {
 function ResetWatch({ email }: { email: string }) {
   const session = useSession();
   const [open, setOpen] = useState<{ id: string; readyAt: number } | null>(null);
+  // The status could not be read (the services, or a secret without its
+  // post-quantum key): said, rather than shown as if no reset were open.
+  const [unknown, setUnknown] = useState(false);
   const [state, setState] = useState<'idle' | 'busy' | 'stopped' | 'failed'>('idle');
   useEffect(() => {
     let live = true;
-    const key = session.withKey((k) => k.slice());
-    void resetStatus(SERVICES, email, key).then((st) => {
-      key.fill(0);
-      if (live && st?.open && st.id && st.readyAt) setOpen({ id: st.id, readyAt: st.readyAt });
+    // Signed by both keys, so after the first open (session.withSecret), on a
+    // copy of the secret that the request zeroes when done.
+    void session.withSecret(async (k) => {
+      const key = k.slice();
+      try { return await resetStatus(SERVICES, email, key); } finally { key.fill(0); }
+    }).catch(() => null).then((st) => {
+      if (!live) return;
+      if (!st) { setUnknown(true); return; }
+      if (st.open && st.id && st.readyAt) setOpen({ id: st.id, readyAt: st.readyAt });
     });
     return () => { live = false; };
     // Asked once per opening of the page.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [email]);
   if (state === 'stopped') return <p className="banner banner--ok" role="status">{t('reset.stopped')}</p>;
-  if (!open) return null;
+  if (!open) return unknown ? <p className="banner banner--warn" role="status">{t('reset.statusUnknown')}</p> : null;
   return (
     <div className="banner banner--warn stack" role="alert">
       <p>{t('reset.openBanner', { when: new Date(open.readyAt).toLocaleString(lang(), { dateStyle: 'full', timeStyle: 'short' }) })}</p>
       {state === 'failed' && <p>{t('reset.cancelFailed')}</p>}
       <button type="button" className="btn btn--primary" disabled={state === 'busy'} onClick={async () => {
         setState('busy');
-        const key = session.withKey((k) => k.slice());
-        const ok = await cancelResetWithKey(SERVICES, email, key, open.id);
-        key.fill(0);
+        const ok = await session.withSecret(async (k) => {
+          const key = k.slice();
+          try { return await cancelResetWithKey(SERVICES, email, key, open.id); } finally { key.fill(0); }
+        }).catch(() => false);
         setState(ok ? 'stopped' : 'failed');
       }}>{t('reset.stop')}</button>
     </div>

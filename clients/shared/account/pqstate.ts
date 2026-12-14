@@ -33,6 +33,27 @@ export interface PqState {
   backup?: 'busy' | 'code' | 'failed';
 }
 
+/**
+ * How long a signed call waits for the first open in flight before it signs
+ * with whatever secret is held. The first open makes several requests, none
+ * with a time limit of its own, and a call must not hang on it for ever: a
+ * version 1 secret then gets the usual NoPqSeed refusal.
+ */
+export const FIRST_OPEN_WAIT_MS = 15_000;
+
+/** Wait for `opening`, but no longer than `ms`. Never rejects. */
+export async function waitForFirstOpen(opening: Promise<unknown>, ms: number = FIRST_OPEN_WAIT_MS): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      opening.then(() => undefined, () => undefined),
+      new Promise<void>((resolve) => { timer = setTimeout(resolve, ms); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 let state: PqState = { outcome: null };
 const listeners = new Set<() => void>();
 /** Bumped by forgetPq: an open that began before it must not publish or keep anything. */
