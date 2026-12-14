@@ -39,6 +39,8 @@ type server struct {
 	chain   Chain
 	now     func() time.Time
 
+	pqOptional bool // --pq-signatures=optional: a missing ML-DSA signature is tolerated (rollout only)
+
 	cacheMu  sync.Mutex
 	cached   []Jeweler
 	cachedAt time.Time
@@ -105,7 +107,11 @@ func main() {
 	draftMonthly := flag.Int("draft-monthly-designs", 1000, "most designs drafted for one jeweler in a calendar month")
 	anthropicURL := flag.String("anthropic-base-url", "", "Anthropic API base URL; empty is the public API (a local stub on a devnet)")
 	devOrigin := flag.String("catalogue-dev-origin", "", "on yamale-local-1 only: one http://127.0.0.1:<port> origin the catalogue may read")
+	pqMode := flag.String("pq-signatures", "required", "required: every signed request but pq-claim carries the account's ML-DSA-65 signature; optional: verified when present (rollout only)")
 	flag.Parse()
+	if *pqMode != "required" && *pqMode != "optional" {
+		log.Fatalf("--pq-signatures is required or optional, not %q", *pqMode)
+	}
 
 	for _, sub := range []string{"files", "profiles", "applications", "catalogue"} {
 		if err := os.MkdirAll(filepath.Join(*dir, sub), 0o750); err != nil {
@@ -134,6 +140,7 @@ func main() {
 		sponsorFloor: floorAmount,
 		sponsorDenom: floorDenom,
 		now:          time.Now,
+		pqOptional:   *pqMode == "optional",
 		fetch:        newFetcher(*devOrigin),
 		draftModel:   *draftModel,
 		draftMonthly: *draftMonthly,

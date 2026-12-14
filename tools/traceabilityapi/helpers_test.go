@@ -15,6 +15,9 @@ import (
 	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
 	"github.com/cosmos/cosmos-sdk/types/bech32"
 	"github.com/stretchr/testify/require"
+
+	"yamale/blockchain/pqsig"
+	"yamale/blockchain/pqsig/pqsigtest"
 )
 
 type secp256k1PrivKey = secp256k1.PrivKey
@@ -32,7 +35,7 @@ func (f fakeChain) Jewelers(context.Context) ([]Jeweler, error) { return f.js, f
 
 func testServer(t *testing.T, js ...Jeweler) *server {
 	t.Helper()
-	return &server{dir: t.TempDir(), chainID: testChain, chain: fakeChain{js: js}, fetch: newFetcher(""), now: func() time.Time { return testNow }}
+	return &server{dir: t.TempDir(), chainID: testChain, chain: fakeChain{js: js}, fetch: newFetcher(""), now: func() time.Time { return testNow }, pqOptional: true}
 }
 
 func testKey(label string) *secp256k1.PrivKey {
@@ -79,4 +82,23 @@ func activeJeweler(id string, business *secp256k1.PrivKey, staff ...*secp256k1.P
 		j.Staff = append(j.Staff, addrOf(k))
 	}
 	return j
+}
+
+// signPQ adds the ML-DSA-65 signature of seed's key to a request sign() signed.
+func signPQ(t *testing.T, r *http.Request, seed []byte, purpose, subject string, issued int64) *http.Request {
+	t.Helper()
+	_, _, priv := pqsigtest.Keys(seed)
+	sig := pqsigtest.Sign(priv, signBytes(purpose, testChain, subject, issued), pqsig.RequestContext)
+	r.Header.Set(headerPQSignature, base64.StdEncoding.EncodeToString(sig))
+	return r
+}
+
+// bindPq stores k's binding to seed's keys directly, in the given state.
+func bindPq(t *testing.T, s *server, k *secp256k1PrivKey, seed []byte, state string, expiresAt int64) {
+	t.Helper()
+	rec := pqRecord{Binding: pqsigtest.SignBinding(k, seed), State: state, ClaimedAt: s.now().Unix(), ExpiresAt: expiresAt}
+	if state == pqStateActive {
+		rec.ActivatedAt = s.now().Unix()
+	}
+	require.NoError(t, s.savePq(rec))
 }

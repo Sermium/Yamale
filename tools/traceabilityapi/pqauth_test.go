@@ -1,0 +1,143 @@
+package main
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"yamale/blockchain/pqsig/pqsigtest"
+)
+
+// Part 3: every signed request carries the account's ML-DSA-65 signature too,
+// by the key in its live binding; pq-claim alone is exempt.
+
+var seedA, seedB = bytesOf(32, 0xA1), bytesOf(32, 0xB2)
+
+func requiredServer(t *testing.T) (*server, *secp256k1PrivKey) {
+	t.Helper()
+	biz, staff := testKey("pq-biz"), testKey("pq-staff")
+	s := testServer(t, activeJeweler("1", biz, staff))
+	s.pqOptional = false
+	return s, staff
+}
+
+func upload(t *testing.T, s *server, k *secp256k1PrivKey, seed []byte) *httptest.ResponseRecorder {
+	t.Helper()
+	r := sign(t, request("POST", "/v1/files", pngBytes), k, "file", hashHex(pngBytes), testNow.Unix())
+	if seed != nil {
+		r = signPQ(t, r, seed, "file", hashHex(pngBytes), testNow.Unix())
+	}
+	return serve(s, r)
+}
+
+func TestARequestWithoutABindingIsRefused(t *testing.T) {
+	s, staff := requiredServer(t)
+	w := upload(t, s, staff, seedA)
+	require.Equal(t, http.StatusUnauthorized, w.Code)
+	require.Contains(t, w.Body.String(), "this account has no post-quantum key yet: open it once in any Yamale app")
+}
+
+func TestARequestWhoseClaimLapsedIsRefused(t *testing.T) {
+	s, staff := requiredServer(t)
+	bindPq(t, s, staff, seedA, pqStatePending, testNow.Add(-time.Second).Unix())
+	w := upload(t, s, staff, seedA)
+	require.Equal(t, http.StatusUnauthorized, w.Code)
+	require.Contains(t, w.Body.String(), "this account's post-quantum claim has lapsed")
+}
+
+func TestASingleSignedRequestIsRefused(t *testing.T) {
+	s, staff := requiredServer(t)
+	bindPq(t, s, staff, seedA, pqStateActive, 0)
+	w := upload(t, s, staff, nil)
+	require.Equal(t, http.StatusUnauthorized, w.Code)
+	require.Contains(t, w.Body.String(), "this request is not signed with the account's post-quantum key")
+}
+
+func TestASignatureByAnotherKeyIsRefused(t *testing.T) {
+	s, staff := requiredServer(t)
+	bindPq(t, s, staff, seedA, pqStateActive, 0)
+	w := upload(t, s, staff, seedB)
+	require.Equal(t, http.StatusUnauthorized, w.Code)
+	require.Contains(t, w.Body.String(), "this request is not signed with the account's post-quantum key")
+}
+
+func TestASignatureOverAnotherRequestIsRefused(t *testing.T) {
+	s, staff := requiredServer(t)
+	bindPq(t, s, staff, seedA, pqStateActive, 0)
+	r := sign(t, request("POST", "/v1/files", pngBytes), staff, "file", hashHex(pngBytes), testNow.Unix())
+	r = signPQ(t, r, seedA, "file", hashHex([]byte("another body")), testNow.Unix())
+	require.Equal(t, http.StatusUnauthorized, serve(s, r).Code)
+}
+
+func TestAMalformedPQHeaderIsRefused(t *testing.T) {
+	s, staff := requiredServer(t)
+	bindPq(t, s, staff, seedA, pqStateActive, 0)
+	r := sign(t, request("POST", "/v1/files", pngBytes), staff, "file", hashHex(pngBytes), testNow.Unix())
+	r.Header.Set(headerPQSignature, base64.StdEncoding.EncodeToString(bytesOf(100, 1)))
+	require.Equal(t, http.StatusUnauthorized, serve(s, r).Code)
+}
+
+func TestBothSignaturesPassWithAPendingOrAnActiveBinding(t *testing.T) {
+	for _, state := range []string{pqStatePending, pqStateActive} {
+		s, staff := requiredServer(t)
+		var expires int64
+		if state == pqStatePending {
+			expires = testNow.Add(time.Hour).Unix()
+		}
+		bindPq(t, s, staff, seedA, state, expires)
+		w := upload(t, s, staff, seedA)
+		require.Equal(t, http.StatusCreated, w.Code, state+": "+w.Body.String())
+	}
+}
+
+func TestTheRuleCoversRequestsCheckedBySigner(t *testing.T) {
+	// person-read goes through signer(), not straight to verify().
+	s, staff := requiredServer(t)
+	bindPq(t, s, staff, seedA, pqStateActive, 0)
+	r := sign(t, request("GET", "/v1/people/me", nil), staff, "person-read", addrOf(staff), testNow.Unix())
+	require.Equal(t, http.StatusUnauthorized, serve(s, r).Code)
+	r = sign(t, request("GET", "/v1/people/me", nil), staff, "person-read", addrOf(staff), testNow.Unix())
+	r = signPQ(t, r, seedA, "person-read", addrOf(staff), testNow.Unix())
+	require.NotEqual(t, http.StatusUnauthorized, serve(s, r).Code)
+}
+
+func TestAClaimNeedsNoPQHeaderButItsBindingMustVerify(t *testing.T) {
+	s, staff := requiredServer(t)
+	b := pqsigtest.SignBinding(staff, seedA)
+	require.Equal(t, http.StatusOK, claimPq(t, s, staff, b))
+
+	s2, staff2 := requiredServer(t)
+	bad := pqsigtest.SignBinding(staff2, seedB)
+	bad.MLDSA65Sig[0] ^= 1
+	require.Equal(t, http.StatusUnauthorized, claimPq(t, s2, staff2, bad))
+}
+
+func TestActivationNeedsBothSignatures(t *testing.T) {
+	s, staff := requiredServer(t)
+	b := pqsigtest.SignBinding(staff, seedA)
+	require.Equal(t, http.StatusOK, claimPq(t, s, staff, b))
+	require.Equal(t, http.StatusUnauthorized, activatePq(t, s, staff, b.Address, b.Digest()))
+
+	body, _ := json.Marshal(map[string]string{"digest": b.Digest()})
+	subject := b.Address + "." + b.Digest()
+	r := sign(t, request(http.MethodPost, "/v1/pq/binding/"+b.Address+"/activate", body), staff, "pq-activate", subject, testNow.Unix())
+	r = signPQ(t, r, seedA, "pq-activate", subject, testNow.Unix())
+	require.Equal(t, http.StatusOK, serve(s, r).Code)
+}
+
+func TestOptionalToleratesAMissingSignatureButNotAWrongOne(t *testing.T) {
+	s, staff := requiredServer(t)
+	s.pqOptional = true
+	require.Equal(t, http.StatusCreated, upload(t, s, staff, nil).Code)
+
+	s2, staff2 := requiredServer(t)
+	s2.pqOptional = true
+	bindPq(t, s2, staff2, seedA, pqStateActive, 0)
+	require.Equal(t, http.StatusUnauthorized, upload(t, s2, staff2, seedB).Code)
+	require.Equal(t, http.StatusCreated, upload(t, s2, staff2, nil).Code)
+}

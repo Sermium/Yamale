@@ -83,7 +83,7 @@ func TestTheDailyCeilingCountsOnlyTheLastDay(t *testing.T) {
 func TestTheLedgerSurvivesARestart(t *testing.T) {
 	s, _ := sponsoring(t, 10)
 	require.Equal(t, http.StatusOK, askSponsor(t, s, "owner").StatusCode)
-	restarted := &server{dir: s.dir, chainID: testChain, chain: s.chain, now: s.now, granter: &fakeGranter{}, sponsorDaily: 10}
+	restarted := &server{dir: s.dir, chainID: testChain, chain: s.chain, now: s.now, granter: &fakeGranter{}, sponsorDaily: 10, pqOptional: true}
 	var body map[string]any
 	require.NoError(t, json.NewDecoder(askSponsor(t, restarted, "owner").Body).Decode(&body))
 	require.Equal(t, true, body["already"])

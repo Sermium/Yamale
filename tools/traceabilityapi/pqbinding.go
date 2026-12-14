@@ -28,8 +28,6 @@ package main
 // address itself, now, can claim or renew.
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -39,18 +37,11 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
-	"github.com/cosmos/cosmos-sdk/types/bech32"
-
-	"yamale/blockchain/x/jewel/types"
+	"yamale/blockchain/pqsig"
 )
 
 const (
-	pqBindingDomain       = "yamale/pq-binding/v1"
-	pqXWingKeyBytes       = 1216
-	pqMLDSAKeyBytes       = 1952
-	pqMLDSASignatureBytes = 3309
-	pqPendingFor          = 7 * 24 * time.Hour
+	pqPendingFor = 7 * 24 * time.Hour
 	// pqPendingAtMost bounds a pending binding, renewals included, from its
 	// first claim. A copy that can never finish its back-up (its password was
 	// changed elsewhere) would otherwise hold the address for ever.
@@ -62,54 +53,9 @@ const (
 var pqDigestPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // pqBinding is the binding as the apps send it: every key and signature in
-// standard base64, which is how encoding/json reads and writes []byte.
-type pqBinding struct {
-	Address      string `json:"address"`
-	Secp256k1Key []byte `json:"secp256k1_public_key"`
-	XWingKey     []byte `json:"xwing_public_key"`
-	MLDSA65Key   []byte `json:"mldsa65_public_key"`
-	Secp256k1Sig []byte `json:"secp256k1_signature"`
-	MLDSA65Sig   []byte `json:"mldsa65_signature"`
-}
-
-func (b pqBinding) message() []byte {
-	m := make([]byte, 0, len(pqBindingDomain)+2+len(b.Address)+len(b.XWingKey)+len(b.MLDSA65Key))
-	m = append(m, pqBindingDomain...)
-	m = append(m, 0)
-	m = append(m, b.Address...)
-	m = append(m, 0)
-	m = append(m, b.XWingKey...)
-	return append(m, b.MLDSA65Key...)
-}
-
-// digest names the binding: SHA-256 of its message, in hex. Two claims with
-// the same digest bind the same keys, whatever their signatures' randomness.
-func (b pqBinding) digest() string {
-	sum := sha256.Sum256(b.message())
-	return hex.EncodeToString(sum[:])
-}
-
-var errPqUnsigned = errors.New("the binding is not signed by the key of its address")
-
-// check returns a 400-class error for a malformed binding and errPqUnsigned
-// for one whose secp256k1 key or signature is not the address's own.
-func (b pqBinding) check() error {
-	if !validAddress(b.Address) {
-		return errors.New("a binding names a yml address")
-	}
-	if len(b.Secp256k1Key) != secp256k1.PubKeySize || len(b.XWingKey) != pqXWingKeyBytes ||
-		len(b.MLDSA65Key) != pqMLDSAKeyBytes || len(b.Secp256k1Sig) != 64 || len(b.MLDSA65Sig) != pqMLDSASignatureBytes {
-		return errors.New("a binding is a 33-byte secp256k1 key, a 1216-byte X-Wing key, a 1952-byte ML-DSA-65 key, a 64-byte secp256k1 signature and a 3309-byte ML-DSA-65 signature")
-	}
-	address, err := bech32.ConvertAndEncode("yml", (&secp256k1.PubKey{Key: b.Secp256k1Key}).Address())
-	if err != nil || address != b.Address {
-		return errPqUnsigned
-	}
-	if _, ok := types.VerifySecp256k1(b.Secp256k1Key, b.message(), b.Secp256k1Sig); !ok {
-		return errPqUnsigned
-	}
-	return nil
-}
+// standard base64, which is how encoding/json reads and writes []byte. The
+// type, its message and its checks are shared with the custodian (pqsig).
+type pqBinding = pqsig.Binding
 
 // pqRecord is what the server keeps per address.
 type pqRecord struct {
@@ -204,15 +150,19 @@ func (s *server) handlePqClaim(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadRequest, "a binding is {address, secp256k1_public_key, xwing_public_key, mldsa65_public_key, secp256k1_signature, mldsa65_signature}")
 		return
 	}
-	if err := b.check(); err != nil {
+	if !validAddress(b.Address) {
+		refuse(w, http.StatusBadRequest, "a binding names a yml address")
+		return
+	}
+	if err := pqsig.VerifyBinding(b, b.Address); err != nil {
 		status := http.StatusBadRequest
-		if errors.Is(err, errPqUnsigned) {
+		if errors.Is(err, pqsig.ErrUnsigned) {
 			status = http.StatusUnauthorized
 		}
 		refuse(w, status, err.Error())
 		return
 	}
-	digest := b.digest()
+	digest := b.Digest()
 	signer, err := s.signer(r, "pq-claim", func(string) string { return b.Address + "." + digest })
 	if err != nil {
 		refuse(w, http.StatusUnauthorized, err.Error())
@@ -230,7 +180,7 @@ func (s *server) handlePqClaim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.now()
-	same := rec.State != "" && rec.Binding.digest() == b.digest()
+	same := rec.State != "" && rec.Binding.Digest() == b.Digest()
 	switch {
 	case !live && same && rec.State == pqStatePending:
 		// The same keys again after a lapse: the first claim still counts.
@@ -300,7 +250,7 @@ func (s *server) handlePqActivate(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusNotFound, "no claim is waiting for this address; claim again")
 		return
 	}
-	if rec.Binding.digest() != req.Digest {
+	if rec.Binding.Digest() != req.Digest {
 		refuse(w, http.StatusConflict, "other post-quantum keys are bound to this address")
 		return
 	}

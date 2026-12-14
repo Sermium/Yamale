@@ -14,6 +14,11 @@ package main
 // captured signature cannot be replayed onto another body; the five-minute
 // window bounds how long a replay of the same body works, and every signed
 // request here is idempotent.
+//
+// The request also carries X-Yamale-PQ-Signature: an ML-DSA-65 signature
+// (context yamale-traceability/v1) over the same bytes, by the key in the
+// address's live binding (pqbinding.go). It is required for every purpose but
+// pq-claim.
 
 import (
 	"encoding/base64"
@@ -26,6 +31,7 @@ import (
 	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
 	"github.com/cosmos/cosmos-sdk/types/bech32"
 
+	"yamale/blockchain/pqsig"
 	"yamale/blockchain/x/jewel/types"
 )
 
@@ -33,6 +39,8 @@ const (
 	headerKey       = "X-Yamale-Key"
 	headerSignature = "X-Yamale-Signature"
 	headerIssued    = "X-Yamale-Issued"
+
+	headerPQSignature = "X-Yamale-PQ-Signature"
 	maxClockSkew    = 5 * time.Minute
 )
 
@@ -45,6 +53,7 @@ func signBytes(purpose, chainID, subject string, issued int64) []byte {
 // refuse strangers before reading anything large.
 type claim struct {
 	pub, sig []byte
+	pqSig    []byte // nil when the header is absent
 	issued   int64
 	address  string
 }
@@ -67,17 +76,56 @@ func (s *server) claimed(r *http.Request) (claim, error) {
 	if d := s.now().Sub(time.Unix(issued, 0)); d > maxClockSkew || d < -maxClockSkew {
 		return claim{}, errors.New("the signature is more than five minutes from this server's clock; check the device's time and sign again")
 	}
+	var pqSig []byte
+	if h := r.Header.Get(headerPQSignature); h != "" {
+		pqSig, err = base64.StdEncoding.DecodeString(h)
+		if err != nil || len(pqSig) != pqsig.MLDSA65SignatureSize {
+			return claim{}, errors.New("the request is not signed: " + headerPQSignature + " must be a 3309-byte ML-DSA-65 signature in base64")
+		}
+	}
 	address, err := bech32.ConvertAndEncode("yml", (&secp256k1.PubKey{Key: pub}).Address())
 	if err != nil {
 		return claim{}, err
 	}
-	return claim{pub: pub, sig: sig, issued: issued, address: address}, nil
+	return claim{pub: pub, sig: sig, pqSig: pqSig, issued: issued, address: address}, nil
 }
 
-// verify checks the claimed signature for purpose and subject.
+var (
+	errPqNoKey     = errors.New("this account has no post-quantum key yet: open it once in any Yamale app")
+	errPqLapsed    = errors.New("this account's post-quantum claim has lapsed: open it once in any Yamale app to claim again")
+	errPqUnsignedR = errors.New("this request is not signed with the account's post-quantum key")
+)
+
+// verify checks the claimed signatures for purpose and subject: the secp256k1
+// one, and the ML-DSA-65 one by the key in the address's live binding
+// (pqbinding.go). pq-claim is exempt from the second: no binding can exist
+// before it, and its handler checks the binding's own ML-DSA signature. With
+// --pq-signatures=optional a missing second signature is tolerated, a wrong
+// one is not.
 func (s *server) verify(c claim, purpose, subject string) error {
-	if _, ok := types.VerifySecp256k1(c.pub, signBytes(purpose, s.chainID, subject, c.issued), c.sig); !ok {
+	msg := signBytes(purpose, s.chainID, subject, c.issued)
+	if _, ok := types.VerifySecp256k1(c.pub, msg, c.sig); !ok {
 		return errors.New("the signature does not match this request")
+	}
+	if purpose == "pq-claim" || (c.pqSig == nil && s.pqOptional) {
+		return nil
+	}
+	rec, live, err := s.loadPq(c.address)
+	if err != nil {
+		return fmt.Errorf("the post-quantum key could not be read: %w", err)
+	}
+	switch {
+	case !live && s.pqOptional:
+		return nil
+	case !live && rec.State != "":
+		return errPqLapsed
+	case !live:
+		return errPqNoKey
+	case c.pqSig == nil:
+		return errPqUnsignedR
+	}
+	if pqsig.VerifyMLDSA65(rec.Binding.MLDSA65Key, msg, pqsig.RequestContext, c.pqSig) != nil {
+		return errPqUnsignedR
 	}
 	return nil
 }
