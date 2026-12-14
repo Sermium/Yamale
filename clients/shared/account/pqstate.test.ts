@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
+import process from 'node:process';
 import { test } from 'node:test';
 
 import { secretV2 } from '../../sdk/src/accountsecret.ts';
 import { bindingDigest, bindingMatchesSeed, signBinding, type Binding } from '../../sdk/src/pqbinding.ts';
 import { adoptKey, forgetAccount, readAccount, resealAccount, sealedVersion, unlockAccount, updateAccount, type KeyStore } from './device.ts';
 import type { PqChain } from './pqclient.ts';
-import { backedUpElsewhere, backupPending, finishBackup, forgetPq, heldSecret, lookOnly, pqState, requestBackupCode, staleHere, startFirstOpen, type PqContext } from './pqstate.ts';
+import { backedUpElsewhere, backupPending, finishBackup, forgetPq, heldSecret, lookOnly, pqState, requestBackupCode, staleHere, startFirstOpen, subscribePq, type PqContext } from './pqstate.ts';
 import { changePassword } from './reset.ts';
 
 const PASSWORD = 'the long password';
@@ -47,7 +48,7 @@ function world(opts: { activateConflict?: boolean; on?: (call: string) => Promis
     if (url.endsWith('/v1/health')) return json({ ok: true });
     if (url === SPONSOR) {
       if (method === 'POST' && !(init?.headers as Record<string, string> | undefined)?.['X-Yamale-Signature']) return json({ error: 'unsigned' }, 401);
-      return json({ granter: 'yml1sponsor' });
+      return json({ granter: 'yml1sponsor', list: 5 });
     }
     if (url.includes('/v1/pq/binding')) {
       if (method === 'GET') return binding ? json({ binding: binding.b, state: binding.state, expires_at: 1, on_chain: binding.onChain }) : json({ error: 'none' }, 404);
@@ -377,6 +378,31 @@ test('a slow chain that commits after a lock publishes nothing', async () => {
   await until(() => w.binding()!.onChain);
   await settle();
   assert.equal(pqState().outcome, null);
+});
+
+test('a late commit whose publication throws is not an unhandled rejection', async () => {
+  forgetPq();
+  let release!: () => void;
+  const held = new Promise<void>((r) => { release = r; });
+  const w = world({ chainWait: () => held });
+  w.ctx.activateWaitMs = 20;
+  await adoptKey(key(), 'a@b.c', PASSWORD, w.ctx.store);
+  await startFirstOpen(key(), PASSWORD, w.ctx);
+  assert.equal(pqState().outcome, 'later');
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+  process.on('unhandledRejection', onUnhandled);
+  // A listener that fails (an unmounted component, say) makes set() throw inside the late path.
+  const stop = subscribePq(() => { if (pqState().outcome === 'ready') throw new Error('a listener failed'); });
+  try {
+    release();
+    await until(() => pqState().outcome === 'ready');
+    await settle();
+    assert.deepEqual(unhandled, []);
+  } finally {
+    stop();
+    process.off('unhandledRejection', onUnhandled);
+  }
 });
 
 test('an account the API activated before part 4 is bound on chain in the background at the next open', async () => {

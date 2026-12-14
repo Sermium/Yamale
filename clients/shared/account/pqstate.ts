@@ -134,9 +134,10 @@ async function activateInTime(secret: Uint8Array, b: Binding, ctx: PqContext): P
   const late = new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), ctx.activateWaitMs ?? ACTIVATE_WAIT_MS); });
   const first = await Promise.race([running, late]).finally(() => clearTimeout(timer));
   if (first !== 'late') return first;
+  // Nothing awaits this path, so a failure in it (a listener that throws) is swallowed, as in bindInBackground.
   void running.then((a) => {
     if (a === 'ok' && gen === generation && state.outcome === 'later') set({ outcome: 'ready' });
-  });
+  }).catch(() => undefined);
   return 'unreachable';
 }
 
