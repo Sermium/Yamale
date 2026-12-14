@@ -53,11 +53,11 @@ type server struct {
 	sponsorFloor *big.Int      // below this balance the health check answers 503
 	sponsorDenom string
 
-	granter       Granter // nil: sponsoring is off
-	welcome       string  // devnet only: coins each newly sponsored account receives; empty is none
-	sender        Sender  // pays the welcome
-	onboarder     Onboarder // devnet only: registers accounts and records their country; nil is off
-	mailer        Mailer    // sends the email that money was sent to an address; nil is off
+	granter       Granter     // nil: sponsoring is off
+	welcome       string      // devnet only: coins each newly sponsored account receives; empty is none
+	sender        Sender      // pays the welcome
+	onboarder     Onboarder   // devnet only: registers accounts and records their country; nil is off
+	mailer        Mailer      // sends the email that money was sent to an address; nil is off
 	emails        EmailLookup // which account an email opens (the custodian); nil: requests by identifier only
 	aliases       AliasReader
 	txs           TxChecker
@@ -73,9 +73,12 @@ type server struct {
 	draftModel   string
 	draftMonthly int
 	catMu        sync.Mutex
-	vaultMu      sync.Mutex // the card vault files
-	pqMu         sync.Mutex // the post-quantum bindings (pqbinding.go)
-	keys         KeyReader  // nil: members are known only by their own requests
+	vaultMu      sync.Mutex    // the card vault files
+	pqMu         sync.Mutex    // the post-quantum bindings on file (pqbinding.go)
+	pqChain      chainBindings // the bindings on chain; nil holds none (tests only)
+	pqCacheMu    sync.Mutex
+	pqCache      map[string]pqCached // the chain's bindings, for pqChainFor
+	keys         KeyReader           // nil: members are known only by their own requests
 	importing    map[string]bool
 	usageMu      sync.Mutex
 	logMu        sync.Mutex
@@ -84,7 +87,7 @@ type server struct {
 func main() {
 	listen := flag.String("listen", "127.0.0.1:8095", "address to listen on")
 	dir := flag.String("dir", "traceability-data", "directory for files and profiles")
-	rest := flag.String("rest", "http://127.0.0.1:1517", "the chain's REST API, read for jewelers and their staff")
+	rest := flag.String("rest", "http://127.0.0.1:1517", "the chain's REST API, read for jewelers, their staff and accounts' post-quantum bindings")
 	chainID := flag.String("chain-id", "yamale-local-1", "the chain id every signed request names")
 	bin := flag.String("bin", "blockchaind", "chain binary that signs the fee grants")
 	from := flag.String("from", "", "key name of the sponsor account; empty turns sponsoring off")
@@ -141,6 +144,7 @@ func main() {
 		sponsorDenom: floorDenom,
 		now:          time.Now,
 		pqOptional:   *pqMode == "optional",
+		pqChain:      newRESTBindings(*rest),
 		fetch:        newFetcher(*devOrigin),
 		draftModel:   *draftModel,
 		draftMonthly: *draftMonthly,

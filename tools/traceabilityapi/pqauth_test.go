@@ -2,7 +2,7 @@ package main
 
 import (
 	"encoding/base64"
-	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -119,19 +119,6 @@ func TestAClaimNeedsNoPQHeaderButItsBindingMustVerify(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, claimPq(t, s2, staff2, bad))
 }
 
-func TestActivationNeedsBothSignatures(t *testing.T) {
-	s, staff := requiredServer(t)
-	b := pqsigtest.SignBinding(staff, seedA)
-	require.Equal(t, http.StatusOK, claimPq(t, s, staff, b))
-	require.Equal(t, http.StatusUnauthorized, activatePq(t, s, staff, b.Address, b.Digest()))
-
-	body, _ := json.Marshal(map[string]string{"digest": b.Digest()})
-	subject := b.Address + "." + b.Digest()
-	r := sign(t, request(http.MethodPost, "/v1/pq/binding/"+b.Address+"/activate", body), staff, "pq-activate", subject, testNow.Unix())
-	r = signPQ(t, r, seedA, "pq-activate", subject, testNow.Unix())
-	require.Equal(t, http.StatusOK, serve(s, r).Code)
-}
-
 func TestOptionalToleratesAMissingSignatureButNotAWrongOne(t *testing.T) {
 	s, staff := requiredServer(t)
 	s.pqOptional = true
@@ -164,4 +151,59 @@ func TestAnUnreadableBindingIsAServerFaultNotARefusal(t *testing.T) {
 		require.NotContains(t, w.Body.String(), addrOf(staff), name)
 		require.NotContains(t, w.Body.String(), s.dir, name)
 	}
+}
+
+// Part 4: an active binding is the chain's (x/alias, MsgBindPQKeys).
+
+func TestAChainBindingSignsRequestsWithNothingOnFile(t *testing.T) {
+	s, staff := requiredServer(t)
+	onChain(s).held[addrOf(staff)] = pqsigtest.SignBinding(staff, seedA)
+	require.Equal(t, http.StatusCreated, upload(t, s, staff, seedA).Code)
+	require.Equal(t, http.StatusUnauthorized, upload(t, s, staff, seedB).Code)
+	_, err := os.Stat(s.pqPath(addrOf(staff)))
+	require.ErrorIs(t, err, os.ErrNotExist)
+}
+
+func TestTheChainsKeyGovernsOverAPendingClaim(t *testing.T) {
+	s, staff := requiredServer(t)
+	bindPq(t, s, staff, seedB, pqStatePending, testNow.Add(time.Hour).Unix())
+	require.Equal(t, http.StatusCreated, upload(t, s, staff, seedB).Code, "the claim signs while nothing is on chain")
+
+	onChain(s).held[addrOf(staff)] = pqsigtest.SignBinding(staff, seedA)
+	w := upload(t, s, staff, seedB)
+	require.Equal(t, http.StatusUnauthorized, w.Code)
+	require.Contains(t, w.Body.String(), "this request is not signed with the account's post-quantum key")
+	require.Equal(t, http.StatusCreated, upload(t, s, staff, seedA).Code)
+}
+
+// A record on file that says active (part 3's activation) is not trusted:
+// only the chain makes a binding active now.
+func TestAnActiveRecordOnFileIsNotTrusted(t *testing.T) {
+	s, staff := requiredServer(t)
+	require.NoError(t, s.savePq(pqRecord{Binding: pqsigtest.SignBinding(staff, seedA), State: pqStateActive, ClaimedAt: testNow.Unix(), ActivatedAt: testNow.Unix()}))
+	w := upload(t, s, staff, seedA)
+	require.Equal(t, http.StatusUnauthorized, w.Code)
+	require.Contains(t, w.Body.String(), "this account's post-quantum claim has lapsed")
+	code, _ := readPq(t, s, addrOf(staff))
+	require.Equal(t, http.StatusNotFound, code)
+}
+
+// A chain that cannot be asked, or that answers a binding which does not
+// verify, is the server's fault through verify() too: a 500, never a 401.
+func TestAChainFaultIsAServerFaultForSignedRequests(t *testing.T) {
+	s, staff := requiredServer(t)
+	onChain(s).err = errors.New(`Get "http://127.0.0.1:1317/yamale/blockchain/alias/v1/pq_binding/` + addrOf(staff) + `": timeout`)
+	w := upload(t, s, staff, seedA)
+	require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+	for _, leak := range []string{"127.0.0.1", "1317", "pq_binding", addrOf(staff)} {
+		require.NotContains(t, w.Body.String(), leak)
+	}
+
+	s2, staff2 := requiredServer(t)
+	tampered := pqsigtest.SignBinding(staff2, seedA)
+	tampered.MLDSA65Sig[7] ^= 1
+	onChain(s2).held[addrOf(staff2)] = tampered
+	w = upload(t, s2, staff2, seedA)
+	require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+	require.NotContains(t, w.Body.String(), addrOf(staff2))
 }

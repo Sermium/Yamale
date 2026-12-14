@@ -1,12 +1,20 @@
 #!/usr/bin/env bash
-# pq-binding-clear <address> <reason…>: the operator clears an account's post-quantum binding.
+# pq-binding-clear <address> <reason…>: the operator clears an account's pending post-quantum claim.
 #
-# An active binding is never replaced through the API (tools/traceabilityapi
-# pqbinding.go): the seed travels inside the account, so a person who loses it
-# loses the account's key too, and there is nothing to rotate to. When an
-# operator has established out of band that a binding must go, this moves its
-# file aside and records who asked and why. Nothing is deleted. The account's
-# next first open then claims a binding again.
+# Since part 4 (docs/superpowers/specs/2026-12-14-pq-step4-part4-bindings-on-chain-design.md)
+# an active binding lives on chain, in x/alias, and the API reads it from there
+# first. This script cannot touch it and refuses to pretend it did: an on-chain
+# binding is cleared only by a governance proposal carrying MsgClearPQBinding
+# (authority: the gov module account; address; reason). It asks the local
+# node's REST API (PQ_BINDING_REST, default http://127.0.0.1:1317) before it
+# touches anything, and refuses when the chain holds a binding or cannot say.
+#
+# What it clears is the API's file store: a pending claim, or a record from
+# part 3. The seed travels inside the account, so a person who loses it loses
+# the account's key too, and there is nothing to rotate to. When an operator
+# has established out of band that a claim must go, this moves its file aside
+# and records who asked and why. Nothing is deleted. The account's next first
+# open then claims a binding again.
 #
 #   ssh -t yamale-us sudo /opt/yamale/bin/pq-binding-clear yml1... lost both devices before the backup
 #
@@ -28,6 +36,20 @@ REASON=$*
 REASON=${REASON//[$'\r\n']/ }
 DIR=${PQ_BINDING_DIR:-/var/lib/yamale-traceability/pqbinding}
 [[ $ADDR =~ ^yml1[02-9ac-hj-np-z]{38,58}$ ]] || { echo "not a yml address: $ADDR" >&2; exit 2; }
+REST=${PQ_BINDING_REST:-http://127.0.0.1:1317}
+# 200: bound on chain; 404: not; anything else (000 when nothing answered): cannot tell.
+CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$REST/yamale/blockchain/alias/v1/pq_binding/$ADDR" || true)
+case "$CODE" in
+  404) ;;
+  200)
+    echo "$ADDR has post-quantum keys bound on chain; this script cannot clear them." >&2
+    echo "Only governance can: propose MsgClearPQBinding (/blockchain.alias.v1.MsgClearPQBinding)" >&2
+    echo "with the gov module account as authority, address $ADDR and the reason, and let it pass the vote." >&2
+    exit 1 ;;
+  *)
+    echo "the chain did not say whether $ADDR is bound (HTTP ${CODE:-none} from $REST); nothing was cleared" >&2
+    exit 1 ;;
+esac
 F="$DIR/$ADDR.json"
 [ -f "$F" ] || { echo "no binding is recorded for $ADDR" >&2; exit 1; }
 STAMP=$(date -u +%Y%m%d%H%M)

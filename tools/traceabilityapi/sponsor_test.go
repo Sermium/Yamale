@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -99,11 +100,19 @@ func TestAnUnknownExistingAllowanceIsReplaced(t *testing.T) {
 }
 
 func TestAnAccountGrantedTheOldListIsRegrantedOnce(t *testing.T) {
+	// 0: written before the list had a version; 4: granted before
+	// MsgBindPQKeys joined the list (2026-12-14).
+	for _, list := range []int{0, 4} {
+		t.Run(strconv.Itoa(list), func(t *testing.T) { regrantedOnceFrom(t, list) })
+	}
+}
+
+func regrantedOnceFrom(t *testing.T, list int) {
 	s, g := sponsoring(t, 1)
 	owner := addrOf(testKey("owner"))
-	// Written before the list had a version, and today, so the daily
-	// ceiling of 1 is already used: a re-grant must not count toward it.
-	old, _ := json.Marshal([]sponsorRecord{{Address: owner, Tx: "OLD", At: testNow.Unix()}})
+	// Written today, so the daily ceiling of 1 is already used: a re-grant
+	// must not count toward it.
+	old, _ := json.Marshal([]sponsorRecord{{Address: owner, Tx: "OLD", At: testNow.Unix(), List: list}})
 	require.NoError(t, os.WriteFile(filepath.Join(s.dir, "sponsored.json"), old, 0o600))
 
 	var body map[string]any
@@ -123,6 +132,7 @@ func TestAnAccountGrantedTheOldListIsRegrantedOnce(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, ledger, 1)
 	require.Equal(t, ownerList, ledger[0].List)
+	require.Equal(t, 5, ledger[0].List)
 }
 
 func TestTheCLIGranterRevokesBeforeGranting(t *testing.T) {
@@ -165,7 +175,8 @@ func TestTheGrantIsLimitedToOwnerMessages(t *testing.T) {
 		"--chain-id", "c-1", "--keyring-backend", "test", "--home", "/h", "--node", "tcp://n:1",
 		"--fees", "0uyml", "--gas", "250000", "-y", "--output", "json",
 	}, g.grantArgs("yml1owner"))
-	require.Len(t, ownerMessages, 15)
+	require.Len(t, ownerMessages, 16)
+	require.Contains(t, ownerMessages, "/blockchain.alias.v1.MsgBindPQKeys")
 	require.Contains(t, ownerMessages, "/blockchain.alias.v1.MsgRegisterAlias")
 	require.Contains(t, ownerMessages, "/blockchain.paymsg.v1.MsgConfirmParticipant")
 

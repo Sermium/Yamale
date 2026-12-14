@@ -33,10 +33,31 @@ type fakeChain struct {
 
 func (f fakeChain) Jewelers(context.Context) ([]Jeweler, error) { return f.js, f.err }
 
+// fakeBindings is the chain's x/alias bindings: what it holds, a failure to
+// answer, and how many times it was asked.
+type fakeBindings struct {
+	held  map[string]pqsig.Binding
+	err   error
+	calls int
+}
+
+func (f *fakeBindings) Lookup(_ context.Context, address string) (pqsig.Binding, bool, error) {
+	f.calls++
+	if f.err != nil {
+		return pqsig.Binding{}, false, f.err
+	}
+	b, ok := f.held[address]
+	return b, ok, nil
+}
+
 func testServer(t *testing.T, js ...Jeweler) *server {
 	t.Helper()
-	return &server{dir: t.TempDir(), chainID: testChain, chain: fakeChain{js: js}, fetch: newFetcher(""), now: func() time.Time { return testNow }, pqOptional: true}
+	return &server{dir: t.TempDir(), chainID: testChain, chain: fakeChain{js: js}, fetch: newFetcher(""), now: func() time.Time { return testNow }, pqOptional: true,
+		pqChain: &fakeBindings{held: map[string]pqsig.Binding{}}}
 }
+
+// onChain is the test server's fake chain of bindings.
+func onChain(s *server) *fakeBindings { return s.pqChain.(*fakeBindings) }
 
 func testKey(label string) *secp256k1.PrivKey {
 	sum := sha256.Sum256([]byte("traceabilityapi-test:" + label))
@@ -93,12 +114,14 @@ func signPQ(t *testing.T, r *http.Request, seed []byte, purpose, subject string,
 	return r
 }
 
-// bindPq stores k's binding to seed's keys directly, in the given state.
+// bindPq binds k to seed's keys directly: active is on the (fake) chain, as
+// MsgBindPQKeys leaves it; pending is a claim in the file store.
 func bindPq(t *testing.T, s *server, k *secp256k1PrivKey, seed []byte, state string, expiresAt int64) {
 	t.Helper()
-	rec := pqRecord{Binding: pqsigtest.SignBinding(k, seed), State: state, ClaimedAt: s.now().Unix(), ExpiresAt: expiresAt}
+	b := pqsigtest.SignBinding(k, seed)
 	if state == pqStateActive {
-		rec.ActivatedAt = s.now().Unix()
+		onChain(s).held[b.Address] = b
+		return
 	}
-	require.NoError(t, s.savePq(rec))
+	require.NoError(t, s.savePq(pqRecord{Binding: b, State: state, ClaimedAt: s.now().Unix(), ExpiresAt: expiresAt}))
 }

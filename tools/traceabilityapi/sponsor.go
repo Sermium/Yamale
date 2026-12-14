@@ -33,6 +33,7 @@ var ownerMessages = []string{
 	"/blockchain.jewel.v1.MsgListJewel", "/blockchain.jewel.v1.MsgUnlistJewel",
 	"/blockchain.jewel.v1.MsgBuyJewel",
 	"/blockchain.paymsg.v1.MsgConfirmParticipant", "/blockchain.alias.v1.MsgRegisterAlias",
+	"/blockchain.alias.v1.MsgBindPQKeys",
 }
 
 // ownerList numbers the version of ownerMessages. An allowance is fixed when it
@@ -43,7 +44,8 @@ var ownerMessages = []string{
 //	2: + filing and withdrawing a claim on an ownership card
 //	3: + listing, unlisting and buying on the marketplace (2026-11-25)
 //	4: + confirming the onboarding participant and claiming an x/alias identifier (2026-11-26)
-const ownerList = 4
+//	5: + binding the account's post-quantum keys on chain (2026-12-14)
+const ownerList = 5
 
 var errAlreadyGranted = errors.New("this account already has a fee allowance from the sponsor")
 
