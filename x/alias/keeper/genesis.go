@@ -52,6 +52,12 @@ func (k Keeper) InitGenesis(ctx context.Context, gs types.GenesisState) error {
 			return err
 		}
 	}
+	// A source with nothing derived from it, so nothing is written beside it.
+	for _, b := range gs.PqBindings {
+		if err := k.PQBindings.Set(ctx, b.Address, b); err != nil {
+			return err
+		}
+	}
 	for _, a := range gs.Aliases {
 		if err := k.Aliases.Set(ctx, a.Id, a); err != nil {
 			return err
@@ -85,6 +91,7 @@ func (k Keeper) ExportGenesis(ctx context.Context) (*types.GenesisState, error) 
 		Regulators:    []types.RegulatorAppointment{},
 		AuditorGrants: []types.AuditorGrant{},
 		RoleGrants:    []types.RoleGrant{},
+		PqBindings:    []types.PQBinding{},
 	}
 
 	if err := k.Aliases.Walk(ctx, nil, func(_ string, a types.Alias) (bool, error) {
@@ -140,6 +147,15 @@ func (k Keeper) ExportGenesis(ctx context.Context) (*types.GenesisState, error) 
 			gs.RoleGrants = append(gs.RoleGrants, g)
 			return false, nil
 		}); err != nil {
+		return nil, err
+	}
+	// Every binding, in address order, exactly as stored — signatures and bound
+	// height included, so a node importing the file verifies the same bytes the
+	// handler verified.
+	if err := k.PQBindings.Walk(ctx, nil, func(_ string, b types.PQBinding) (bool, error) {
+		gs.PqBindings = append(gs.PqBindings, b)
+		return false, nil
+	}); err != nil {
 		return nil, err
 	}
 	return &gs, nil

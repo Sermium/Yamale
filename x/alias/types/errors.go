@@ -108,4 +108,19 @@ var (
 	// does hold, and the fix is usually a proposal the office passes by itself.
 	ErrOfficeShape = sdkerrors.Register(ModuleName, 23,
 		"an office's M-of-N and the shape its authority requires do not agree")
+	// Raised when an address that already has post-quantum keys bound offers
+	// different ones. First write wins: a binding the owner could replace is one
+	// an attacker who briefly held the secp256k1 key could replace, so a change
+	// goes through governance (MsgClearPQBinding) and is never a second bind.
+	ErrPQBindingExists = sdkerrors.Register(ModuleName, 24,
+		"this address already has post-quantum keys bound; only governance can clear them")
+	// Distinguishes clearing a binding that was never made from clearing one
+	// that was, for the same reason ErrGrantNotFound does.
+	ErrPQBindingNotFound = sdkerrors.Register(ModuleName, 25,
+		"this address has no post-quantum keys bound")
+	// Raised for any binding the chain could not verify: the wrong sizes, a
+	// secp256k1 key that is not the signer's, or either signature failing. The
+	// wrapped text says which.
+	ErrPQBindingInvalid = sdkerrors.Register(ModuleName, 26,
+		"that is not a valid post-quantum binding for the signer")
 )

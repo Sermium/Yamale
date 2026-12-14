@@ -28,6 +28,8 @@ func RegisterInterfaces(registry cdctypes.InterfaceRegistry) {
 		&MsgGrantRole{},
 		&MsgRevokeRole{},
 		&MsgUpdateParams{},
+		&MsgBindPQKeys{},
+		&MsgClearPQBinding{},
 	)
 	msgservice.RegisterMsgServiceDesc(registry, &_Msg_serviceDesc)
 }
@@ -52,4 +54,6 @@ func RegisterLegacyAminoCodec(cdc *codec.LegacyAmino) {
 	cdc.RegisterConcrete(&MsgGrantRole{}, "blockchain/x/alias/MsgGrantRole", nil)
 	cdc.RegisterConcrete(&MsgRevokeRole{}, "blockchain/x/alias/MsgRevokeRole", nil)
 	cdc.RegisterConcrete(&MsgUpdateParams{}, "blockchain/x/alias/MsgUpdateParams", nil)
+	cdc.RegisterConcrete(&MsgBindPQKeys{}, "blockchain/x/alias/MsgBindPQKeys", nil)
+	cdc.RegisterConcrete(&MsgClearPQBinding{}, "blockchain/x/alias/MsgClearPQBinding", nil)
 }

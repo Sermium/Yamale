@@ -51,4 +51,9 @@ var (
 	// not to run — and the chain-wide exceptions are listed off the same index,
 	// so the exception list cannot disagree with the grants it summarises.
 	GrantsByScopeKey = collections.NewPrefix(10)
+	// PQBindingsKey holds address -> PQBinding, one per address, written by the
+	// account itself (MsgBindPQKeys) and removed only by governance
+	// (MsgClearPQBinding). A source, exported in genesis; nothing is derived
+	// from it.
+	PQBindingsKey = collections.NewPrefix(11)
 )

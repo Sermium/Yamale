@@ -94,6 +94,18 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 					Short:     "List every role no border bounds",
 					Long:      "The exception, on its own page. These accounts may act on any jurisdiction, so the list should be short and every entry should be one somebody can account for.",
 				},
+				{
+					RpcMethod:      "PQBinding",
+					Use:            "pq-binding [address]",
+					Short:          "Show the post-quantum keys bound to an account",
+					Long:           "The X-Wing and ML-DSA-65 keys the account bound to itself, with both signatures and the height it was bound at. Not found means the account has bound nothing on chain.",
+					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "address"}},
+				},
+				{
+					RpcMethod: "PQBindings",
+					Use:       "pq-bindings",
+					Short:     "List every account's post-quantum binding, in address order",
+				},
 			},
 		},
 		Tx: &autocliv1.ServiceCommandDescriptor{
@@ -175,6 +187,14 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				// payload, so it is deliberately not offered as a CLI command:
 				// a command that can only ever fail is a support ticket.
 				{RpcMethod: "UpdateParams", Skip: true},
+				// BindPQKeys carries about 6.5 KB of keys and signatures that only the
+				// account's own post-quantum seed can produce, so the apps build and
+				// sign it; a command taking them as arguments would be nothing anybody
+				// could type.
+				{RpcMethod: "BindPQKeys", Skip: true},
+				// ClearPQBinding is governance-only, a proposal payload like
+				// UpdateParams, for the same reason.
+				{RpcMethod: "ClearPQBinding", Skip: true},
 			},
 		},
 	}

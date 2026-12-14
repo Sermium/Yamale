@@ -1,6 +1,10 @@
 package types
 
-import "fmt"
+import (
+	"fmt"
+
+	"yamale/blockchain/pqsig"
+)
 
 // DefaultGenesis returns the default genesis state: parameters and nothing
 // else. Identifiers are issued by transaction, never seeded.
@@ -14,6 +18,7 @@ func DefaultGenesis() *GenesisState {
 		Regulators:    []RegulatorAppointment{},
 		AuditorGrants: []AuditorGrant{},
 		RoleGrants:    []RoleGrant{},
+		PqBindings:    []PQBinding{},
 	}
 }
 
@@ -119,7 +124,31 @@ func (gs GenesisState) Validate() error {
 		seenAddr[a.Address] = struct{}{}
 	}
 
-	return gs.validateViewing()
+	if err := gs.validateViewing(); err != nil {
+		return err
+	}
+	return gs.validatePQBindings()
+}
+
+// validatePQBindings holds every binding in the file to the handler's check.
+//
+// The same pqsig.VerifyBinding the handler runs, on the bytes that will be
+// stored: nothing re-examines a record seeded at height zero, so a binding the
+// chain would refuse as a transaction must not arrive through a file instead.
+// One per address, because the store has one slot per address and a second
+// record would silently replace the first.
+func (gs GenesisState) validatePQBindings() error {
+	seen := make(map[string]struct{}, len(gs.PqBindings))
+	for _, b := range gs.PqBindings {
+		if err := pqsig.VerifyBinding(b.Binding(), b.Address); err != nil {
+			return fmt.Errorf("the post-quantum binding of %s does not verify: %w", b.Address, err)
+		}
+		if _, dup := seen[b.Address]; dup {
+			return fmt.Errorf("account %s has two post-quantum bindings", b.Address)
+		}
+		seen[b.Address] = struct{}{}
+	}
+	return nil
 }
 
 // validateRoles checks the grant registry.

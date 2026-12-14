@@ -29,6 +29,7 @@ import (
 //   - AuditorGrants  address            -> Grant         the time-boxed cross-account role
 //   - RoleGrants     (holder, role, jurisdiction) -> RoleGrant   who may act, where
 //   - GrantsByScope  (jurisdiction, role, holder)              the reverse, derived
+//   - PQBindings     address            -> PQBinding     post-quantum keys, bound by the account
 //
 // The role grants are here, beside the jurisdictions, because "who is where"
 // and "who may act where" are one question asked from two ends. Split across
@@ -106,6 +107,12 @@ type Keeper struct {
 	// GrantsByScope is keyed (jurisdiction, role, holder). Derived, never
 	// exported.
 	GrantsByScope collections.KeySet[collections.Triple[string, int32, string]]
+
+	// PQBindings is keyed by address: one binding per account, first write wins,
+	// cleared only by governance. Beside the viewing keys because both answer
+	// "which keys are this account's", and a service resolving one usually needs
+	// the other.
+	PQBindings collections.Map[string, types.PQBinding]
 }
 
 func NewKeeper(
@@ -157,6 +164,8 @@ func NewKeeper(
 			codec.CollValue[types.RoleGrant](cdc)),
 		GrantsByScope: collections.NewKeySet(sb, types.GrantsByScopeKey, "grantsByScope",
 			collections.TripleKeyCodec(collections.StringKey, collections.Int32Key, collections.StringKey)),
+		PQBindings: collections.NewMap(sb, types.PQBindingsKey, "pqBindings",
+			collections.StringKey, codec.CollValue[types.PQBinding](cdc)),
 	}
 
 	schema, err := sb.Build()
