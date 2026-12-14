@@ -861,11 +861,33 @@ func (s *server) handlePassword(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadRequest, "this is the "+s.role+" service and that is the "+req.Holding.Role+" holding")
 		return
 	}
+	// Everything that only reads is checked before anything is spent: a
+	// refused or unanswered request must not burn the ticket or the code.
+	checkDeposit := func(a Account) bool {
+		pub, err := recovery.VerifyDeposit(email, s.role, req.PubKey, req.Signature, req.Holding)
+		if err != nil {
+			refuse(w, http.StatusUnauthorized, err.Error())
+			return false
+		}
+		if address, err := chain.Address(pub.SerializeCompressed()); err != nil || address != a.Address {
+			refuse(w, http.StatusUnauthorized, "that key is not this account's")
+			return false
+		}
+		digest := recovery.DepositDigest(email, s.role, req.PubKey, req.Holding)
+		if err := s.checkPQ(r.Context(), a.Address, digest[:], req.MLDSA65Signature); err != nil {
+			refuse(w, pqStatus(err), err.Error())
+			return false
+		}
+		return true
+	}
 	var account Account
 	if req.Ticket != "" {
 		a, err := s.store.Get(s.index.Of(email))
 		if err != nil || a.Frozen {
 			refuse(w, http.StatusUnauthorized, "that ticket does not open this account")
+			return
+		}
+		if !checkDeposit(a) {
 			return
 		}
 		if !s.resets.UseTicket(a.Index, req.ID, req.Ticket, s.clock()) {
@@ -876,6 +898,9 @@ func (s *server) handlePassword(w http.ResponseWriter, r *http.Request) {
 	} else {
 		a, ok := s.authenticate(w, email, req.Current)
 		if !ok {
+			return
+		}
+		if !checkDeposit(a) {
 			return
 		}
 		enrolled, err := s.store.Factors(a)
@@ -892,20 +917,6 @@ func (s *server) handlePassword(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		account = a
-	}
-	pub, err := recovery.VerifyDeposit(email, s.role, req.PubKey, req.Signature, req.Holding)
-	if err != nil {
-		refuse(w, http.StatusUnauthorized, err.Error())
-		return
-	}
-	if address, err := chain.Address(pub.SerializeCompressed()); err != nil || address != account.Address {
-		refuse(w, http.StatusUnauthorized, "that key is not this account's")
-		return
-	}
-	digest := recovery.DepositDigest(email, s.role, req.PubKey, req.Holding)
-	if err := s.checkPQ(r.Context(), account.Address, digest[:], req.MLDSA65Signature); err != nil {
-		refuse(w, pqStatus(err), err.Error())
-		return
 	}
 	verifier, err := NewVerifier(req.Password)
 	if err != nil {

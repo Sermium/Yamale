@@ -10,8 +10,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -67,7 +67,8 @@ func (a *apiBindings) MLDSAKey(ctx context.Context, address string) ([]byte, err
 	// Re-verified: an answer that is not the account's own signed binding
 	// cannot introduce a key the account never signed.
 	if err := pqsig.VerifyBinding(view.Binding, address); err != nil {
-		return nil, fmt.Errorf("%w: %v", errRegistryDown, err)
+		log.Printf("pq binding for %s refused: %v", address, err)
+		return nil, errRegistryDown
 	}
 	return view.Binding.MLDSA65Key, nil
 }

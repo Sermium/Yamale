@@ -188,9 +188,7 @@ func TestASignedInPasswordChangeNeedsTheSecondSignature(t *testing.T) {
 
 	d := recovery.DepositDigest(resetMail, recovery.RoleCustodian, deposit.PubKey, h)
 	deposit.MLDSA65Signature = pqsigtest.Sign(p.priv, d[:], pqsig.CustodianContext)
-	// A fresh code: the first attempt used the proof up.
-	nonce = strings.Repeat("m", 24)
-	proof = &factorProof{Factor: "email", Nonce: nonce, Issued: issued, Answer: p.custodian.server.codes.code(resetMail, nonce, issued)}
+	// The same code still works: the refused attempt did not spend it.
 	status, body = call(t, p.custodian.server.handlePassword, "/v1/password", passwordRequest{Deposit: deposit, Current: resetOldPassword, Proof: proof}, nil)
 	require.Equal(t, http.StatusOK, status, body)
 }
@@ -257,10 +255,52 @@ func TestAPIBindings(t *testing.T) {
 	require.ErrorIs(t, err, errRegistryDown)
 
 	_, err = serve(answer(other)).MLDSAKey(ctx, binding.Address)
-	require.ErrorIs(t, err, errRegistryDown)
+	require.Equal(t, errRegistryDown, err, "the client sees the plain message, not the verification detail")
+	require.Equal(t, msgDown, err.Error())
 
 	slow := serve(func(w http.ResponseWriter, r *http.Request) { time.Sleep(500 * time.Millisecond) })
 	slow.client.Timeout = 50 * time.Millisecond
 	_, err = slow.MLDSAKey(ctx, binding.Address)
 	require.ErrorIs(t, err, errRegistryDown)
+}
+
+// A refused or unanswered request must not burn the reset ticket.
+func TestARefusedPasswordChangeDoesNotSpendTheTicket(t *testing.T) {
+	p := newPQPair(t)
+	p.deposit2(t)
+	p.start(t, resetID, p.code(t))
+	*p.custodian.clock = p.custodian.clock.Add(ResetDelay + time.Minute)
+	var c resetClaimResponse
+	status, body := call(t, p.custodian.server.handleResetClaim, "/v1/reset/claim", resetClaimRequest{Email: resetMail, ID: resetID, resetProof: p.code(t)}, &c)
+	require.Equal(t, http.StatusOK, status, body)
+
+	holdings, err := recovery.Protect(p.key.Serialize(), resetNewPassword)
+	require.NoError(t, err)
+	var h recovery.Holding
+	for _, x := range holdings {
+		if x.Role == recovery.RoleCustodian {
+			h = x
+		}
+	}
+	sig, err := recovery.SignDeposit(p.key, resetMail, h.Role, h)
+	require.NoError(t, err)
+	deposit := Deposit{Email: resetMail, Password: resetNewPassword, PubKey: p.key.PubKey().SerializeCompressed(), Holding: h, Signature: sig}
+	d := recovery.DepositDigest(resetMail, recovery.RoleCustodian, deposit.PubKey, h)
+	deposit.MLDSA65Signature = pqsigtest.Sign(p.priv, d[:], pqsig.CustodianContext)
+	req := passwordRequest{Deposit: deposit, ID: resetID, Ticket: c.Ticket}
+
+	p.fake.down = true
+	status, body = call(t, p.custodian.server.handlePassword, "/v1/password", req, nil)
+	require.Equal(t, http.StatusServiceUnavailable, status)
+	require.Equal(t, msgDown, errorOf(body))
+
+	unsigned := req
+	unsigned.MLDSA65Signature = nil
+	p.fake.down = false
+	status, body = call(t, p.custodian.server.handlePassword, "/v1/password", unsigned, nil)
+	require.Equal(t, http.StatusUnauthorized, status)
+	require.Equal(t, msgUnsigned, errorOf(body))
+
+	status, body = call(t, p.custodian.server.handlePassword, "/v1/password", req, nil)
+	require.Equal(t, http.StatusOK, status, body)
 }
