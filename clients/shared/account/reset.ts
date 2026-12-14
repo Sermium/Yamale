@@ -20,11 +20,13 @@ import { Secp256k1, Sha256 } from '@cosmjs/crypto';
 import { chacha20poly1305 } from '@noble/ciphers/chacha.js';
 
 import { addressOfPublicKey, compressedPublicKey } from '../../sdk/src/jewel.ts';
-import { secretSeed, signingKey } from '../../sdk/src/accountsecret.ts';
+import { parseSecret, secretSeed, secretV2, signingKey } from '../../sdk/src/accountsecret.ts';
+import { newPqSeed, signBinding, type Binding } from '../../sdk/src/pqbinding.ts';
 import { CUSTODIAN_CONTEXT, NoPqSeed, pqSign } from '../../sdk/src/pqsign.ts';
 import { canonicalEmail, depositDigest, signDeposit, type Holding } from '../../wallet/src/account/deposit.ts';
 import { base64, encodeHolding, type Services } from '../../wallet/src/account/enrol.ts';
 import { protect, ROLE_CUSTODIAN, ROLE_DEVICE, ROLE_RECOVERY } from '../../wallet/src/account/protect.ts';
+import { claimBinding } from './pqclient.ts';
 
 const utf8 = new TextEncoder();
 const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
@@ -251,15 +253,62 @@ async function replacePassword(services: Services, email: string, secret: Uint8A
   return { ok: true, deviceHolding: byRole.get(ROLE_DEVICE)! };
 }
 
-/** Finish a reset: the new password at both services, then a fresh reset copy. */
+/**
+ * Why finishReset stopped before any password was sent: `pq: 'conflict'` when
+ * another post-quantum key is bound to the address (an operator has to clear
+ * it), `pq: 'claim'` when the claim failed some other way.
+ */
+export type ResetFailure = Failure & { pq?: 'conflict' | 'claim' };
+
+/**
+ * Finish a reset: the account's post-quantum binding claimed, then the new
+ * password at both services, then a fresh reset copy.
+ *
+ * The services refuse a password change that is not also signed by the key in
+ * the address's live binding, and a reset cannot wait for the next open to
+ * claim one: opening needs the password this sets. So:
+ *
+ *   1. A reset copy left before the account had its seed (version 1) gets one
+ *      here: `seed` when given (the caller keeps one across retries, so a
+ *      retry renews the same claim instead of losing to it), otherwise a new
+ *      one. The new password then seals the version 2 secret.
+ *   2. The binding is claimed from it (pq-claim, exempt from the second
+ *      signature). The same seed's live binding is simply renewed; another
+ *      seed's answers 409, and nothing more is sent.
+ *   3. Only then is the password change signed, with that secret.
+ *
+ * `secret` is what the account holds from now on: `key` itself when it already
+ * carried a seed, otherwise a new array (the caller still owns `key`).
+ */
 export async function finishReset(services: Services, reset: PendingReset, key: Uint8Array,
-  tickets: Record<string, string>, password: string, lang = '', fetchImpl: typeof fetch = fetch):
-  Promise<{ ok: true; deviceHolding: Holding } | Failure> {
-  const out = await replacePassword(services, reset.email, key, password, { id: reset.id, tickets }, lang, fetchImpl);
-  if (!out.ok) return out;
+  tickets: Record<string, string>, password: string,
+  opts: { chainId: string; lang?: string; seed?: Uint8Array; fetchImpl?: typeof fetch }):
+  Promise<{ ok: true; secret: Uint8Array; binding: Binding; deviceHolding: Holding; resetCopy: boolean } | ResetFailure> {
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const parsed = parseSecret(key);
+  let secret = key;
+  if (!parsed.seed) {
+    const seed = opts.seed ?? newPqSeed();
+    secret = secretV2(parsed.key, seed);
+    if (!opts.seed) seed.fill(0);
+  }
+  const fresh = secret !== key;
+  const drop = () => { if (fresh) secret.fill(0); };
+  const binding = signBinding(signingKey(secret), secretSeed(secret)!);
+  const claimed = await claimBinding(secret, binding, opts.chainId, fetchImpl);
+  if (claimed !== 'ok') {
+    drop();
+    if (claimed === 'conflict') {
+      return { ok: false, status: 409, error: 'another post-quantum key is bound to this account', pq: 'conflict' };
+    }
+    if (claimed === 'unreachable') return { ok: false, status: 0, error: 'the post-quantum key could not be claimed now', pq: 'claim' };
+    return { ok: false, status: 403, error: 'the claim of the post-quantum key was refused', pq: 'claim' };
+  }
+  const out = await replacePassword(services, reset.email, secret, password, { id: reset.id, tickets }, opts.lang ?? '', fetchImpl);
+  if (!out.ok) { drop(); return out; }
   forgetPendingReset();
-  await depositResetCopy(services, reset.email, key, fetchImpl);
-  return out;
+  const resetCopy = await depositResetCopy(services, reset.email, secret, fetchImpl);
+  return { ...out, secret, binding, resetCopy };
 }
 
 /**

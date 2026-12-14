@@ -5,7 +5,7 @@
  * The mechanics are clients/shared/account/reset.ts.
  */
 
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { t } from '@yamale/chain';
 
 import {
@@ -17,6 +17,7 @@ import {
 } from '../../shared/account/reset.ts';
 import { startSignIn } from '../../shared/account/signin.ts';
 import { backedUpElsewhere, backupPending, forgetPq, startFirstOpen, type PqContext } from '../../shared/account/pqstate.ts';
+import { bindingDigest, newPqSeed } from '../../sdk/src/pqbinding.ts';
 import type { Services } from '../../wallet/src/account/enrol.ts';
 import { PasswordField } from '../../shared/account/PasswordField.tsx';
 
@@ -60,6 +61,10 @@ export function ForgotPassword({ services, onDone, onBack }: {
   const [again, setAgain] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // The seed a version 1 reset copy is given (finishReset), kept for this
+  // screen's retries: a second attempt renews the claim the first one made
+  // instead of losing to it with a different seed.
+  const seedRef = useRef<Uint8Array | null>(null);
   const ready = !!pending && Date.now() >= pending.readyAt;
 
   async function sendCode() {
@@ -96,22 +101,37 @@ export function ForgotPassword({ services, onDone, onBack }: {
       setError(claimed.status === 409 && claimed.error.startsWith('the notice') ? t('reset.notYet', { when: when(pending.readyAt) }) : why(claimed));
       return;
     }
-    const done = await finishReset(services, pending, claimed.key, claimed.tickets, password, lang());
-    if (!done.ok) { setBusy(false); setError(why(done)); claimed.key.fill(0); return; }
-    // The account on this device, sealed under the new password.
+    // A reset copy left before the account had its post-quantum seed gets one
+    // here, and the binding is claimed before the password change, which the
+    // services refuse without it (shared/account/reset.ts finishReset).
+    seedRef.current ??= newPqSeed();
+    const done = await finishReset(services, pending, claimed.key, claimed.tickets, password,
+      { chainId: CHAIN_ID, lang: lang(), seed: seedRef.current });
+    if (!done.ok) {
+      setBusy(false); claimed.key.fill(0);
+      setError(done.pq === 'conflict' ? t('reset.pqConflict') : why(done));
+      return;
+    }
+    const held = done.secret;
+    if (held !== claimed.key) claimed.key.fill(0);
+    seedRef.current.fill(0); seedRef.current = null;
+    // The account on this device, sealed under the new password: the version 2
+    // secret the services now hold too.
     const here = readAccount();
     let account: StoredAccount;
     if (here && here.email === pending.email) {
-      try { account = await resealAccount(claimed.key, password); } catch { forgetAccount(); account = await adoptKey(claimed.key, pending.email, password); }
+      try { account = await resealAccount(held, password); } catch { forgetAccount(); account = await adoptKey(held, pending.email, password); }
     } else {
       forgetAccount();
-      account = await adoptKey(claimed.key, pending.email, password);
+      account = await adoptKey(held, pending.email, password);
     }
-    account = updateAccount({ protection: 'enrolled', resetCopy: true });
-    // The first open with the new password. A version 1 secret claimed here
-    // is upgraded, and its back-up asks for one more code (the banner).
-    const secret = await startFirstOpen(claimed.key, password, pqContext(services));
-    if (secret !== claimed.key) claimed.key.fill(0);
+    // Both services hold this very secret (the password change), and, when they
+    // took the reset copy too, its back-up is done: the first open below then
+    // activates the binding the reset claimed without asking for another code.
+    const digest = done.resetCopy ? bindingDigest(done.binding) : null;
+    account = updateAccount({ protection: 'enrolled', resetCopy: done.resetCopy, ...(digest ? { pqBackup: digest } : {}) });
+    const secret = await startFirstOpen(held, password, pqContext(services));
+    if (secret !== held) held.fill(0);
     setBusy(false); setPassword(''); setAgain('');
     onDone(readAccount() ?? account, secret);
   }
