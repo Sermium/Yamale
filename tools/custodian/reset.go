@@ -26,6 +26,7 @@ package main
 // registration makes. A fresh reset copy then replaces the released halves.
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -412,6 +413,9 @@ type keySigned struct {
 	PubKey    []byte `json:"pubkey"`
 	Issued    int64  `json:"issued"`
 	Signature []byte `json:"signature"`
+	// MLDSA65Signature is over the same digest by the account's bound
+	// ML-DSA-65 key (pqbinding.go).
+	MLDSA65Signature []byte `json:"mldsa65_signature,omitempty"`
 }
 
 // keySignedDigest binds the signature to its purpose, the email, the reset id
@@ -442,7 +446,7 @@ var errKeySigned = errors.New("the request is not signed by this account's key")
 
 // verifyKeySigned checks the signature, its time, and that the key is the
 // account's own.
-func (s *server) verifyKeySigned(k keySigned, purpose, email, id string, payload []byte, account Account) error {
+func (s *server) verifyKeySigned(ctx context.Context, k keySigned, purpose, email, id string, payload []byte, account Account) error {
 	at := time.Unix(k.Issued, 0)
 	now := s.clock()
 	if now.Sub(at) > keySignedSkew || at.Sub(now) > keySignedSkew {
@@ -467,7 +471,15 @@ func (s *server) verifyKeySigned(k keySigned, purpose, email, id string, payload
 	if err != nil || address != account.Address {
 		return errKeySigned
 	}
+	if err := s.checkPQ(ctx, account.Address, digest[:], k.MLDSA65Signature); err != nil {
+		return err
+	}
 	return nil
+}
+
+// isPQError is whether err is a part 3 refusal rather than a secp256k1 one.
+func isPQError(err error) bool {
+	return errors.Is(err, errNoBinding) || errors.Is(err, errRegistryDown) || errors.Is(err, errPqUnsigned)
 }
 
 // resetCancelToken is the same at both services, which share the code key, so
@@ -638,8 +650,12 @@ func (s *server) handleResetCancel(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	default:
-		if err := s.verifyKeySigned(req.keySigned, "cancel", email, req.ID, nil, account); err != nil {
-			refuse(w, http.StatusUnauthorized, err.Error())
+		if err := s.verifyKeySigned(r.Context(), req.keySigned, "cancel", email, req.ID, nil, account); err != nil {
+			status := http.StatusUnauthorized
+			if isPQError(err) {
+				status = pqStatus(err)
+			}
+			refuse(w, status, err.Error())
 			return
 		}
 	}
@@ -668,7 +684,15 @@ func (s *server) handleResetStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	email := enrolEmail(req.Email)
 	account, err := s.store.Get(s.index.Of(email))
-	if err != nil || s.verifyKeySigned(req.keySigned, "status", email, "", nil, account) != nil {
+	if err != nil {
+		refuse(w, http.StatusUnauthorized, "the request is not signed by this account's key")
+		return
+	}
+	if err := s.verifyKeySigned(r.Context(), req.keySigned, "status", email, "", nil, account); err != nil {
+		if isPQError(err) {
+			refuse(w, pqStatus(err), err.Error())
+			return
+		}
 		refuse(w, http.StatusUnauthorized, "the request is not signed by this account's key")
 		return
 	}
@@ -791,8 +815,12 @@ func (s *server) handleResetDeposit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payload := append(append(append([]byte(s.role), req.Ciphertext...), req.Nonce...), req.Half...)
-	if err := s.verifyKeySigned(req.keySigned, "deposit", email, "", payload, account); err != nil {
-		refuse(w, http.StatusUnauthorized, err.Error())
+	if err := s.verifyKeySigned(r.Context(), req.keySigned, "deposit", email, "", payload, account); err != nil {
+		status := http.StatusUnauthorized
+		if isPQError(err) {
+			status = pqStatus(err)
+		}
+		refuse(w, status, err.Error())
 		return
 	}
 	if err := s.store.SetResetCopy(account.Index, ResetCopy{
@@ -872,6 +900,11 @@ func (s *server) handlePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	if address, err := chain.Address(pub.SerializeCompressed()); err != nil || address != account.Address {
 		refuse(w, http.StatusUnauthorized, "that key is not this account's")
+		return
+	}
+	digest := recovery.DepositDigest(email, s.role, req.PubKey, req.Holding)
+	if err := s.checkPQ(r.Context(), account.Address, digest[:], req.MLDSA65Signature); err != nil {
+		refuse(w, pqStatus(err), err.Error())
 		return
 	}
 	verifier, err := NewVerifier(req.Password)

@@ -78,6 +78,10 @@ type server struct {
 	resets   *Resets
 	notifier Notifier
 	started    time.Time
+	// pqBindings answers which ML-DSA-65 key an address bound (pqbinding.go);
+	// nil without --pq-binding-url. pqRequired is --pq-signatures=required.
+	pqBindings bindingSource
+	pqRequired bool
 	// now is the server's clock, and it must be the SAME clock the recoveries
 	// store stamps EligibleAt with.
 	//
@@ -134,6 +138,8 @@ func main() {
 	importEmail := flag.String("import-email", "", "the email to index the imported account under")
 	importPassword := flag.String("import-password", "", "the password for the imported account")
 	importAddr := flag.String("import-address", "", "the account address the imported holding belongs to")
+	pqURL := flag.String("pq-binding-url", "", "the traceability API's base URL, asked for each account's post-quantum binding; required with --pq-signatures=required")
+	pqMode := flag.String("pq-signatures", "required", "required: account-key-signed requests but registration carry the account's ML-DSA-65 signature; optional: verified when present (rollout only)")
 	flag.Parse()
 
 	// Refused early and by name. A deployment started with --role device would
@@ -146,6 +152,14 @@ func main() {
 				"and a service keeping it defeats the point of splitting at all.\n",
 			recovery.RoleCustodian, recovery.RoleRecovery, *role)
 		os.Exit(2)
+	}
+	if *importShare == "" {
+		if *pqMode != "required" && *pqMode != "optional" {
+			log.Fatalf("--pq-signatures must be required or optional, not %q", *pqMode)
+		}
+		if *pqMode == "required" && *pqURL == "" {
+			log.Fatalf("--pq-signatures=required needs --pq-binding-url")
+		}
 	}
 	if *dir == "" || *keyFile == "" || *pepperFile == "" {
 		fmt.Fprintln(os.Stderr, "custodian: --dir, --sealing-key-file and --pepper-file are all required")
@@ -217,6 +231,10 @@ func main() {
 		recoveries: recoveries, notifier: notifier, resets: resets,
 		started: time.Now(),
 		enrolNeedsEmailCode: true,
+		pqRequired:          *pqMode == "required",
+	}
+	if *pqURL != "" {
+		s.pqBindings = newAPIBindings(*pqURL)
 	}
 	if *signinKeyFile != "" {
 		if err := outsideStore(*dir, *signinKeyFile, "the sign-in code key"); err != nil {

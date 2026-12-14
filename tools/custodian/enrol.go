@@ -66,6 +66,10 @@ type Deposit struct {
 	Holding  recovery.Holding `json:"holding"`
 	// Signature is over recovery.DepositDigest(index, role, pubkey, holding).
 	Signature []byte `json:"signature"`
+	// MLDSA65Signature is over the same digest, with context
+	// yamale/custodian/v1, by the account's bound ML-DSA-65 key. Registration
+	// does not need it (no binding can exist yet); a password change does.
+	MLDSA65Signature []byte `json:"mldsa65_signature,omitempty"`
 }
 
 // Enrol validates a deposit and commits the account.
