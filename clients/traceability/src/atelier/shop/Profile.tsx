@@ -61,7 +61,7 @@ export function Profile() {
     edited.current = true;
     setBusy(true); setSaved(false); setFailed(null);
     try {
-      const up = await uploadLogo(file, session.withKey);
+      const up = await uploadLogo(file, session.withSecret);
       if (up.ok) setLogo(up.hash); else setFailed({ text: up.text, raw: up.raw });
     } catch (e) {
       setFailed({ text: t('traceability.interrupted'), raw: e instanceof Error ? e.message : String(e) });
@@ -73,7 +73,7 @@ export function Profile() {
   async function save() {
     setBusy(true); setSaved(false); setFailed(null);
     try {
-      const out = await saveProfile(session.withKey((k) => k), jeweler.id, { logo, colour, accent, contact }, CHAIN_ID);
+      const out = await session.withSecret((s) => saveProfile(s, jeweler.id, { logo, colour, accent, contact }, CHAIN_ID));
       if (out.ok) setSaved(true);
       else setFailed({ text: t('traceability.lookFailed'), raw: `${out.status} ${out.error}`.trim() });
     } catch (e) {

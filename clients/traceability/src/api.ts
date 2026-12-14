@@ -4,6 +4,7 @@
  * hash to what the chain recorded is reported as a mismatch, never displayed.
  */
 
+import { NoPqSeed } from '../../sdk/src/pqsign.ts';
 import { sha256Hex, signedHeaders, type TraceabilityPurpose } from '../../sdk/src/traceabilityauth.ts';
 import type { VaultRead } from './card/vault.ts';
 
@@ -106,6 +107,15 @@ export async function sponsorInfo(): Promise<string | null> {
   }
 }
 
+/**
+ * A secret with no post-quantum seed cannot sign (NoPqSeed): the API would
+ * refuse it, so it is reported as the 401 it would have been, not as a network
+ * failure (status 0) and never thrown out of a component.
+ */
+function statusOf(err: unknown): number {
+  return err instanceof NoPqSeed ? 401 : 0;
+}
+
 export async function requestSponsorship(secret: Uint8Array, address: string, chainId: string):
   Promise<{ ok: true; granter: string } | { ok: false; status: number; error: string }> {
   try {
@@ -116,7 +126,7 @@ export async function requestSponsorship(secret: Uint8Array, address: string, ch
     if (!res.ok) return { ok: false, status: res.status, error: String(body.error ?? '') };
     return { ok: true, granter: String(body.granter) };
   } catch (err) {
-    return { ok: false, status: 0, error: err instanceof Error ? err.message : String(err) };
+    return { ok: false, status: statusOf(err), error: err instanceof Error ? err.message : String(err) };
   }
 }
 
@@ -137,7 +147,7 @@ export async function uploadFile(secret: Uint8Array, bytes: Uint8Array, chainId:
     if (body.hash !== hash) return { ok: false, status: 500, error: 'the API stored different bytes' };
     return { ok: true, hash };
   } catch (err) {
-    return { ok: false, status: 0, error: err instanceof Error ? err.message : String(err) };
+    return { ok: false, status: statusOf(err), error: err instanceof Error ? err.message : String(err) };
   }
 }
 
@@ -152,7 +162,7 @@ async function signedSend(method: 'PUT' | 'POST', path: string, secret: Uint8Arr
     const b = await res.json().catch(() => ({}));
     return { ok: false, status: res.status, error: String(b.error ?? '') };
   } catch (err) {
-    return { ok: false, status: 0, error: err instanceof Error ? err.message : String(err) };
+    return { ok: false, status: statusOf(err), error: err instanceof Error ? err.message : String(err) };
   }
 }
 
@@ -225,14 +235,14 @@ export interface Design {
 export interface ImportJob { state: 'idle' | 'reading' | 'drafting' | 'done' | 'failed'; done: number; of: number; error: string }
 export interface Catalogue { origin: string; importedAt: string; designs: Design[]; job: ImportJob }
 
-async function apiCall<T>(path: string, init: RequestInit, read: (res: Response) => Promise<T>): Promise<ApiResult<T>> {
+async function apiCall<T>(path: string, makeInit: () => RequestInit, read: (res: Response) => Promise<T>): Promise<ApiResult<T>> {
   try {
-    const res = await fetch(`${API}${path}`, init);
+    const res = await fetch(`${API}${path}`, makeInit());
     if (res.ok) return { ok: true, value: await read(res) };
     const b = await res.json().catch(() => ({}));
     return { ok: false, status: res.status, error: String(b.error ?? ''), code: String(b.code ?? '') };
   } catch (err) {
-    return { ok: false, status: 0, error: err instanceof Error ? err.message : String(err), code: '' };
+    return { ok: false, status: statusOf(err), error: err instanceof Error ? err.message : String(err), code: '' };
   }
 }
 
@@ -240,23 +250,23 @@ const utf8 = new TextEncoder();
 const json = (res: Response) => res.json();
 
 export function readCatalogue(secret: Uint8Array, jewelerId: string, chainId: string): Promise<ApiResult<Catalogue>> {
-  return apiCall('/v1/catalogue', { headers: signedHeaders(secret, 'catalogue-read', chainId, jewelerId) }, json);
+  return apiCall('/v1/catalogue', () => ({ headers: signedHeaders(secret, 'catalogue-read', chainId, jewelerId) }), json);
 }
 
 export function startImport(secret: Uint8Array, origin: string, chainId: string): Promise<ApiResult<ImportJob>> {
   const body = utf8.encode(JSON.stringify({ origin }));
-  return apiCall('/v1/catalogue/import', {
+  return apiCall('/v1/catalogue/import', () => ({
     method: 'POST', headers: { ...signedHeaders(secret, 'catalogue-import', chainId, sha256Hex(utf8.encode(origin))), 'Content-Type': 'application/json' },
     body: body as Uint8Array<ArrayBuffer>,
-  }, json);
+  }), json);
 }
 
 export function saveDesign(secret: Uint8Array, d: Design, title: string, fields: DesignFields, chainId: string): Promise<ApiResult<Design>> {
   const body = utf8.encode(JSON.stringify({ title, fields: { metal: fields.metal, weightGrams: fields.weightGrams, stones: fields.stones } }));
-  return apiCall(`/v1/catalogue/designs/${d.id}`, {
+  return apiCall(`/v1/catalogue/designs/${d.id}`, () => ({
     method: 'PUT', headers: { ...signedHeaders(secret, 'design-save', chainId, sha256Hex(new Uint8Array([...utf8.encode(`${d.key}:`), ...body]))), 'Content-Type': 'application/json' },
     body: body as Uint8Array<ArrayBuffer>,
-  }, json);
+  }), json);
 }
 
 /** The subject binds the key, the website text that was checked, and every byte of the confirmation. */
@@ -270,21 +280,21 @@ export function confirmDesign(secret: Uint8Array, d: Design, c: { title: string;
   const signed = new Uint8Array(prefix.length + body.length);
   signed.set(prefix);
   signed.set(body, prefix.length);
-  return apiCall(`/v1/catalogue/designs/${d.id}/confirm`, {
+  return apiCall(`/v1/catalogue/designs/${d.id}/confirm`, () => ({
     method: 'POST', headers: { ...signedHeaders(secret, 'design-confirm', chainId, sha256Hex(signed)), 'Content-Type': 'application/json' },
     body: body as Uint8Array<ArrayBuffer>,
-  }, json);
+  }), json);
 }
 
 export function fetchDesignImage(secret: Uint8Array, jewelerId: string, id: string, n: number, chainId: string): Promise<ApiResult<Blob>> {
-  return apiCall(`/v1/catalogue/designs/${id}/images/${n}`, { headers: signedHeaders(secret, 'catalogue-read', chainId, jewelerId) }, (res) => res.blob());
+  return apiCall(`/v1/catalogue/designs/${id}/images/${n}`, () => ({ headers: signedHeaders(secret, 'catalogue-read', chainId, jewelerId) }), (res) => res.blob());
 }
 
 /* ------------------------------------------------------------ card vault */
 
 /** The shop's card vault as this member may see it: its own boxes, who holds each card, and the members' keys. */
 export function readVault(secret: Uint8Array, jewelerId: string, chainId: string): Promise<ApiResult<VaultRead>> {
-  return apiCall('/v1/cardvault', { headers: signedHeaders(secret, 'cardvault-read', chainId, jewelerId) }, json);
+  return apiCall('/v1/cardvault', () => ({ headers: signedHeaders(secret, 'cardvault-read', chainId, jewelerId) }), json);
 }
 
 /** Boxes for one card. The signature covers the jeweler, the piece and the exact body. */

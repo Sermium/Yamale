@@ -16,6 +16,7 @@ import { openVaultBoxV2, sealVaultBoxV2, vaultBoxVersion } from '../../../sdk/sr
 import { readBinding, type BindingRead } from '../../../shared/account/pqclient.ts';
 
 type WithKey = <T>(use: (key: Uint8Array) => T) => T;
+type SignWith = <T>(use: (secret: Uint8Array) => T | Promise<T>) => Promise<T>;
 
 export type VaultSync = { ok: true; received: number; shared: number; notes: PqNote[] } | { ok: false; detail: string };
 
@@ -27,10 +28,12 @@ export interface VaultPq {
 }
 
 export async function syncVault(withKey: WithKey, me: string, jewelerId: string, jewelIds: string[],
-  fresh: ReadonlySet<string> = new Set(), pq?: VaultPq): Promise<VaultSync> {
+  fresh: ReadonlySet<string> = new Set(), pq?: VaultPq,
+  // Signed requests wait for the first open (session.withSecret); the default is for tests.
+  signWith: SignWith = async (use) => use(withKey((k) => k))): Promise<VaultSync> {
   try {
     // withKey hands out the account secret; requests are signed with its secp256k1 key.
-    const read = await withKey((k) => readVault(k, jewelerId, CHAIN_ID));
+    const read = await signWith((k) => readVault(k, jewelerId, CHAIN_ID));
     if (!read.ok) return { ok: false, detail: read.error || `HTTP ${read.status}` };
     const open = (box: string, id: string): Uint8Array | null => {
       if (vaultBoxVersion(box) === 2) {
@@ -86,7 +89,7 @@ export async function syncVault(withKey: WithKey, me: string, jewelerId: string,
     };
     let shared = 0;
     for (const u of plan(read.value, cards, seal, upgrade)) {
-      const r = await withKey((k) => putVault(k, jewelerId, u.jewelId, u.body, CHAIN_ID));
+      const r = await signWith((k) => putVault(k, jewelerId, u.jewelId, u.body, CHAIN_ID));
       if (r.ok) shared += Object.keys(u.body.boxes).length;
     }
     return { ok: true, received, shared, notes: [...notes] };

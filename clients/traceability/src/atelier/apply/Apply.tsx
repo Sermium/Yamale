@@ -29,8 +29,8 @@ export function Apply() {
     if (busy || problem) return;
     setBusy(true); setFailed(null);
     try {
-      const out = await submitApplication(session.withKey((k) => k),
-        { business: session.address!, ...f, country: f.country.trim().toUpperCase() }, CHAIN_ID);
+      const out = await session.withSecret((s) => submitApplication(s,
+        { business: session.address!, ...f, country: f.country.trim().toUpperCase() }, CHAIN_ID));
       if (out.ok) setSent(true);
       else setFailed({ text: t('traceability.applyFailed'), raw: `${out.status} ${out.error}`.trim() });
     } catch (err) {

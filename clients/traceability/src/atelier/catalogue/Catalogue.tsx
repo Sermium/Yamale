@@ -57,7 +57,7 @@ function CatalogueBody({ jewelerId }: { jewelerId: string }) {
 
   useEffect(() => {
     let live = true;
-    session.withKey((k) => readCatalogue(k, jewelerId, CHAIN_ID)).then((r) => {
+    session.withSecret((k) => readCatalogue(k, jewelerId, CHAIN_ID)).then((r) => {
       if (!live) return;
       if (r.ok) { setCat(r.value); setAddress((a) => a || r.value.origin); return; }
       setFailed({ text: t('traceability.catalogueUnavailable'), raw: `${r.status} ${r.error}` });
@@ -76,7 +76,7 @@ function CatalogueBody({ jewelerId }: { jewelerId: string }) {
     setFailed(null);
     const origin = shopOrigin(address, CHAIN_ID);
     if (!origin) { setFailed({ text: t('traceability.importErr.refused'), raw: '' }); return; }
-    const r = await session.withKey((k) => startImport(k, origin, CHAIN_ID));
+    const r = await session.withSecret((k) => startImport(k, origin, CHAIN_ID));
     if (!r.ok) {
       const key = importErrorKey(r.code);
       setFailed({ text: key ? t(key) : t('traceability.catalogueUnavailable'), raw: `${r.status} ${r.error}` });
@@ -90,15 +90,15 @@ function CatalogueBody({ jewelerId }: { jewelerId: string }) {
     stop.current = false;
     const res = await confirmAll(ready, {
       async image(d, n) {
-        const r = await paced(() => session.withKey((k) => fetchDesignImage(k, jewelerId, d.id, n, CHAIN_ID)), busy, sleep);
+        const r = await paced(() => session.withSecret((k) => fetchDesignImage(k, jewelerId, d.id, n, CHAIN_ID)), busy, sleep);
         return r.ok ? r.value : null;
       },
       async upload(photo) {
-        const up = await paced(() => uploadPhoto(photo, session.withKey, 'photo'), (u) => !u.ok && /^(429|503)\b/.test(u.raw), sleep);
+        const up = await paced(() => uploadPhoto(photo, session.withSecret, 'photo'), (u) => !u.ok && /^(429|503)\b/.test(u.raw), sleep);
         return up.ok ? up : { ok: false, raw: up.raw || up.text };
       },
       async confirm(d, photos) {
-        const r = await paced(() => session.withKey((k) => confirmDesign(k, d, { title: d.title, fields: d.fields, photos }, CHAIN_ID)), busy, sleep);
+        const r = await paced(() => session.withSecret((k) => confirmDesign(k, d, { title: d.title, fields: d.fields, photos }, CHAIN_ID)), busy, sleep);
         return r.ok ? { ok: true } : { ok: false, raw: `${r.status} ${r.error}` };
       },
       progress: (done, of, current) => setBulk(current ? { done: done + 1, of, title: current.title || current.key } : null),

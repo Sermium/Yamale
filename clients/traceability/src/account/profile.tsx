@@ -26,7 +26,7 @@ export function NamesBridge() {
   const session = useSession();
   useEffect(() => {
     if (!session.unlocked || !session.address) { setNameReader(null); return; }
-    setNameReader((a) => session.withKey((k) => lookupPerson(k, a, CHAIN_ID))
+    setNameReader((a) => session.withSecret((k) => lookupPerson(k, a, CHAIN_ID))
       .then((p) => (p ? `${p.first_name} ${p.last_name}` : null)));
     return () => setNameReader(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -56,7 +56,7 @@ export function ProfileSection({ session }: { session: Session }) {
   useEffect(() => {
     if (!me) return;
     let live = true;
-    session.withKey((k) => readMyPerson(k, me, CHAIN_ID)).then((r) => {
+    session.withSecret((k) => readMyPerson(k, me, CHAIN_ID)).then((r) => {
       if (!live) return;
       if (!r.ok) { setLoaded('failed'); return; }
       if (r.value) { setFirst(r.value.first_name); setLast(r.value.last_name); setBirth(r.value.birth_date ?? ''); }
@@ -70,7 +70,7 @@ export function ProfileSection({ session }: { session: Session }) {
     e.preventDefault();
     if (!first.trim() || !last.trim()) return;
     setState('busy');
-    const saved = await session.withKey((k) => savePerson(k, me, { first_name: first.trim(), last_name: last.trim(), birth_date: birth }, CHAIN_ID));
+    const saved = await session.withSecret((k) => savePerson(k, me, { first_name: first.trim(), last_name: last.trim(), birth_date: birth }, CHAIN_ID));
     if (!saved.ok) { setState('failed'); return; }
     forgetName(me);
     if (!identifier && country) {

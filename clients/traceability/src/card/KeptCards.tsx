@@ -81,7 +81,7 @@ export function KeptCardsPage() {
     if (!shop || !session.unlocked || !session.address || !withCard) return;
     let live = true;
     setVault('running');
-    syncVault(session.withKey, session.address, shop.jewelerId, withCard.split(','), new Set(), { withSecret: session.withKey })
+    syncVault(session.withKey, session.address, shop.jewelerId, withCard.split(','), new Set(), { withSecret: session.withKey }, session.withSecret)
       .then((r) => { if (live) setVault(r); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps

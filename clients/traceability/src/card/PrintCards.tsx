@@ -59,7 +59,7 @@ export function PrintCards({ shop, stock, initial, onClose }: {
     // colleagues' devices even if this one is closed straight after printing.
     if (out.issued.length > 0 && session.address) {
       const ids = out.issued.map((c) => c.jewelId);
-      await syncVault(session.withKey, session.address, shop.jewelerId, ids, new Set(ids), { withSecret: session.withKey });
+      await syncVault(session.withKey, session.address, shop.jewelerId, ids, new Set(ids), { withSecret: session.withKey }, session.withSecret);
     }
     setResult(out);
     setPhase('done');

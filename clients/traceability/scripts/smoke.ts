@@ -5,6 +5,8 @@
  */
 
 import { secp256k1 } from '@noble/curves/secp256k1';
+import { hkdf } from '@noble/hashes/hkdf.js';
+import { sha256 } from '@noble/hashes/sha2';
 import { DirectSecp256k1Wallet } from '@cosmjs/proto-signing';
 
 import { chainHead, setRpcBase } from '../../sdk/src/abci.ts';
@@ -68,8 +70,8 @@ function eventValue(r: SubmitResult, type: string, key: string): string {
  * the address's binding. A throwaway account gets a fresh seed, a version 2
  * secret, and claims its binding before its first signed request.
  */
-async function openAccount(key: Uint8Array): Promise<Uint8Array> {
-  const seed = newPqSeed();
+async function openAccount(key: Uint8Array, fixedSeed?: Uint8Array): Promise<Uint8Array> {
+  const seed = fixedSeed ?? newPqSeed();
   const secret = secretV2(key, seed);
   const binding = signBinding(key, seed);
   const digest = bindingDigest(binding);
@@ -82,6 +84,9 @@ async function openAccount(key: Uint8Array): Promise<Uint8Array> {
     }).catch(() => null);
     status = res?.status ?? 0;
   }
+  if (status === 409 && fixedSeed) {
+    stop(`another key is bound to ${addr(key)} (the claim answered 409): set STAFF_PQ_SEED to its 32-byte seed in hex`);
+  }
   check(`the binding of ${addr(key)} is claimed`, status >= 200 && status < 300, `HTTP ${status}`);
   return secret;
 }
@@ -89,7 +94,7 @@ async function openAccount(key: Uint8Array): Promise<Uint8Array> {
 async function upload(secret: Uint8Array, bytes: Uint8Array): Promise<string | null> {
   const hash = sha256Hex(bytes);
   try {
-    const res = await fetch(`${API}/v1/files`, { method: 'POST', headers: signedHeaders(secret, 'file', CHAIN, hash), body: bytes });
+    const res = await fetch(`${API}/v1/files`, { method: 'POST', headers: signedHeaders(secret, 'file', CHAIN, hash), body: bytes as Uint8Array<ArrayBuffer> });
     const body = await res.json().catch(() => ({}));
     return res.status === 201 && body.hash === hash ? hash : null;
   } catch {
@@ -110,6 +115,13 @@ async function chainNow(): Promise<number> {
 
 const bizAddr = addr(business);
 const staffAddr = addr(staff);
+// The staff key is fixed, so its binding must be too: a new seed on every run would
+// be refused (409) while the last claim is still live. STAFF_PQ_SEED, or a seed
+// derived from the key, makes every run send the same binding and renew it.
+const staffSeed = process.env.STAFF_PQ_SEED
+  ? fromHex(process.env.STAFF_PQ_SEED)
+  : hkdf(sha256, staff, undefined, 'yamale/smoke/pq-seed/v1', 32);
+if (staffSeed.length !== 32) { console.error('STAFF_PQ_SEED must be 32 bytes of hex'); process.exit(2); }
 
 console.log("1  staff fees are the business's");
 const has = await feeAllowanceExists(bizAddr, staffAddr);
@@ -126,7 +138,7 @@ const jewelerId = role?.jeweler.id ?? '1';
 
 console.log('2  files');
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Array<number>(64).fill(7)]);
-const staffSecret = await openAccount(staff);
+const staffSecret = await openAccount(staff, staffSeed);
 const photo = await upload(staffSecret, png);
 check('a photo is stored under its fingerprint', photo !== null);
 if (photo === null) stop('no photo, so nothing after this can be tried');

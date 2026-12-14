@@ -30,7 +30,7 @@ export function CountrySelect({ id, value, onChange }: { id: string; value: stri
   );
 }
 
-export type ClaimOutcome = 'done' | 'unavailable' | 'refused';
+export type ClaimOutcome = 'done' | 'unavailable' | 'refused' | 'no-pq-key';
 
 /** Onboard the account in its country, then confirm the participant and claim the identifier. */
 /**
@@ -43,7 +43,7 @@ export async function claimIdentifier(session: Session, country: string, address
   if (!me || !country) return 'refused';
   const sponsored = await session.ensureSponsored().catch(() => 'unavailable' as const);
   if (sponsored !== 'sponsored') return sponsored;
-  const onboarded = await session.withKey((k) => requestOnboarding(k, me, country, CHAIN_ID));
+  const onboarded = await session.withSecret((k) => requestOnboarding(k, me, country, CHAIN_ID));
   if (!onboarded.ok) return onboarded.status === 0 || onboarded.status >= 500 ? 'unavailable' : 'refused';
   const sent = await session.submitAsOwner([confirmParticipant(me, onboarded.participant), registerAlias(me)]);
   forgetAlias(me);

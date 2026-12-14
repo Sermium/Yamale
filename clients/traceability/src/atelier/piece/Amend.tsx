@@ -76,7 +76,7 @@ export function Amend() {
       const all = [...photos];
       for (let i = 0; i < extra.length; i++) {
         setStage({ kind: 'photos', n: i + 1, of: extra.length });
-        const up = await uploadPhoto(extra[i]!, session.withKey);
+        const up = await uploadPhoto(extra[i]!, session.withSecret);
         if (!up.ok) { setFailed({ text: up.text, raw: up.raw }); return; }
         all.push(up.hash);
       }
@@ -84,7 +84,7 @@ export function Amend() {
       // A correction keeps the record's version, and a v2 record's import fields.
       const bytes = encodeRecord({ ...base, jewelerId: jeweler.id, ...draft!, photos: all.slice(0, 12),
         createdAt: new Date().toISOString() });
-      const up = await uploadRecord(bytes, session.withKey);
+      const up = await uploadRecord(bytes, session.withSecret);
       if (!up.ok) { setFailed({ text: up.text, raw: up.raw }); return; }
       if (await run(() => session.submit([amendJewel(session.address!, id, up.hash, recordUri(up.hash), note.trim())], jeweler.business))) {
         navigate(`/atelier/jewel/${id}`, { replace: true });

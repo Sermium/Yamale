@@ -24,7 +24,7 @@ export function useAction(): [ActionState, (fn: () => Promise<SubmitResult>) => 
       setState({ kind: 'failed', text: key ? t(`traceability.err.${key}`) : (result.error?.message ?? t('traceability.err.unknown')), raw });
     } catch (err) {
       const raw = err instanceof Error ? err.message : String(err);
-      setState({ kind: 'failed', text: err instanceof SponsorshipUnavailable ? t('traceability.err.sponsorship') : t('traceability.err.unknown'), raw });
+      setState({ kind: 'failed', text: err instanceof SponsorshipUnavailable ? t(err.state === 'no-pq-key' ? 'traceability.err.noPqKey' : 'traceability.err.sponsorship') : t('traceability.err.unknown'), raw });
     }
     return null;
   }

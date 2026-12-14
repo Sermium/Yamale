@@ -58,7 +58,7 @@ function Review({ jewelerId }: { jewelerId: string }) {
 
   useEffect(() => {
     let live = true;
-    session.withKey((k) => readCatalogue(k, jewelerId, CHAIN_ID)).then((r) => {
+    session.withSecret((k) => readCatalogue(k, jewelerId, CHAIN_ID)).then((r) => {
       if (!live) return;
       if (!r.ok) { setFailed({ text: t('traceability.catalogueUnavailable'), raw: `${r.status} ${r.error}` }); return; }
       const d = r.value.designs.find((x) => x.id === id) ?? null;
@@ -80,7 +80,7 @@ function Review({ jewelerId }: { jewelerId: string }) {
     const urls: string[] = [];
     (async () => {
       for (let n = 0; n < design.imageUrls.length && live; n++) {
-        const r = await session.withKey((k) => fetchDesignImage(k, jewelerId, design.id, n, CHAIN_ID));
+        const r = await session.withSecret((k) => fetchDesignImage(k, jewelerId, design.id, n, CHAIN_ID));
         if (!live) return;
         const next: Img = r.ok ? { n, state: 'ok', blob: r.value, url: URL.createObjectURL(r.value) }
           : { n, state: 'failed', why: r.error || String(r.status) };
@@ -103,7 +103,7 @@ function Review({ jewelerId }: { jewelerId: string }) {
 
   async function save() {
     setFailed(null); setNote(null);
-    const r = await session.withKey((k) => saveDesign(k, design!, title, fields, CHAIN_ID));
+    const r = await session.withSecret((k) => saveDesign(k, design!, title, fields, CHAIN_ID));
     if (!r.ok) { setFailed({ text: r.code === 'gone' ? t('traceability.designGone') : t('traceability.catalogueUnavailable'), raw: `${r.status} ${r.error}` }); return; }
     setDesign(r.value);
     setEdited(false);
@@ -116,12 +116,12 @@ function Review({ jewelerId }: { jewelerId: string }) {
       const photos: string[] = [];
       for (let i = 0; i < usable.length; i++) {
         setStage(t('traceability.stepImage', { n: i + 1, of: usable.length }));
-        const up = await uploadPhoto(usable[i]!.blob, session.withKey, `photo ${usable[i]!.n + 1}`);
+        const up = await uploadPhoto(usable[i]!.blob, session.withSecret, `photo ${usable[i]!.n + 1}`);
         if (!up.ok) { setFailed({ text: up.text, raw: up.raw }); return; }
         photos.push(up.hash);
       }
       setStage(t('traceability.sending'));
-      const r = await session.withKey((k) => confirmDesign(k, design!, { title, fields, photos }, CHAIN_ID));
+      const r = await session.withSecret((k) => confirmDesign(k, design!, { title, fields, photos }, CHAIN_ID));
       if (!r.ok) {
         const text = r.code === 'stale' ? t('traceability.designStale') : r.code === 'gone' ? t('traceability.designGone') : t('traceability.catalogueUnavailable');
         setFailed({ text, raw: `${r.status} ${r.error}` });

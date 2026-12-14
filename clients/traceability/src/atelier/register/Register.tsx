@@ -52,7 +52,7 @@ export function Register() {
   useEffect(() => {
     if (!jewelerId || !session.unlocked || designs) return;
     let live = true;
-    session.withKey((k) => readCatalogue(k, jewelerId, CHAIN_ID)).then((r) => {
+    session.withSecret((k) => readCatalogue(k, jewelerId, CHAIN_ID)).then((r) => {
       if (live && r.ok) setDesigns(r.value.designs.filter((d) => d.status === 'confirmed' && d.confirmed));
     }).catch(() => undefined);
     return () => { live = false; };
@@ -83,7 +83,7 @@ export function Register() {
         setStep({ kind: 'failed', text: t(`traceability.verdict.${judged?.verdict ?? 'unknownSku'}`), raw: '' });
         return;
       }
-      const up = await uploadRecord(encodeRecord(pieceRecord(judged, jeweler, new Date())), session.withKey);
+      const up = await uploadRecord(encodeRecord(pieceRecord(judged, jeweler, new Date())), session.withSecret);
       if (!up.ok) { setStep({ kind: 'failed', text: up.text, raw: up.raw }); return; }
       setStep({ kind: 'chain' });
       const done = await run(() => session.submit(
@@ -110,14 +110,14 @@ export function Register() {
       const photos: string[] = [];
       for (let i = 0; i < files.length; i++) {
         setStep({ kind: 'photos', done: i, of: files.length });
-        const up = await uploadPhoto(files[i]!, session.withKey);
+        const up = await uploadPhoto(files[i]!, session.withSecret);
         if (!up.ok) { setStep({ kind: 'failed', text: up.text, raw: up.raw }); return; }
         photos.push(up.hash);
       }
       setStep({ kind: 'record' });
       const record = encodeRecord({ version: 1, jewelerId: jeweler.id, inscription: normalised, ...draft, photos,
         createdAt: new Date().toISOString() });
-      const up = await uploadRecord(record, session.withKey);
+      const up = await uploadRecord(record, session.withSecret);
       if (!up.ok) { setStep({ kind: 'failed', text: up.text, raw: up.raw }); return; }
 
       setStep({ kind: 'chain' });

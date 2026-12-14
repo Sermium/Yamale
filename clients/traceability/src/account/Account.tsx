@@ -107,7 +107,7 @@ export function CreateForm({ onDone, onBusy }: { onDone?: () => void; onBusy?: (
     // Signing the profile for "null" got a 401 and saved nothing (2026-11-26).
     const me = readAccount()?.address ?? null;
     setStep('identifying');
-    if (me) await session.withKey((k) => savePerson(k, me, { first_name: firstName.trim(), last_name: lastName.trim(), birth_date: birthDate }, CHAIN_ID)).catch(() => undefined);
+    if (me) await session.withSecret((k) => savePerson(k, me, { first_name: firstName.trim(), last_name: lastName.trim(), birth_date: birthDate }, CHAIN_ID)).catch(() => undefined);
     if (me) await claimIdentifier(session, country, me).catch(() => undefined);
     if (factor === 'totp') { setStep('authenticator'); return; }
     finish();
@@ -581,7 +581,7 @@ export function AccountScreen() {
   const session = useSession();
   const [confirmForget, setConfirmForget] = useState(false);
   const [setup, setSetup] = useState(false);
-  const [sponsorNote, setSponsorNote] = useState<'unavailable' | 'refused' | null>(null);
+  const [sponsorNote, setSponsorNote] = useState<'unavailable' | 'refused' | 'no-pq-key' | null>(null);
   const a = session.account;
   return (
     <>
@@ -651,7 +651,7 @@ export function AccountScreen() {
                 const out = await session.ensureSponsored();
                 setSponsorNote(out === 'sponsored' ? null : out);
               }}>{t('traceability.sponsorRetry')}</button>
-              {sponsorNote && <p className="note" role="status">{t(`traceability.sponsorOutcome.${sponsorNote}`)}</p>}
+              {sponsorNote && <p className="note" role="status">{t(sponsorNote === 'no-pq-key' ? 'traceability.err.noPqKey' : `traceability.sponsorOutcome.${sponsorNote}`)}</p>}
             </div>
           )}
 

@@ -74,7 +74,7 @@ function PiecesBody({ jeweler }: { jeweler: { id: string; name: string; business
     if (!parsed.ok) { setFailed({ text: t(`traceability.csvErr.${parsed.problem}`), raw: '' }); setPhase({ kind: 'pick' }); return; }
     const pieces = readPieces(parsed.csv);
     if (!pieces.ok) { setFailed({ text: t(`traceability.csvErr.${pieces.problem}`), raw: '' }); setPhase({ kind: 'pick' }); return; }
-    const cat = await session.withKey((k) => readCatalogue(k, jeweler.id, CHAIN_ID));
+    const cat = await session.withSecret((k) => readCatalogue(k, jeweler.id, CHAIN_ID));
     if (!cat.ok) { setFailed({ text: t('traceability.catalogueUnavailable'), raw: `${cat.status} ${cat.error}` }); setPhase({ kind: 'pick' }); return; }
     const first = judgePieces(pieces.rows, cat.value.designs, new Map(), jeweler);
     const candidates = first.filter((j) => j.verdict === 'ready').map((j) => j.inscription!);
@@ -95,7 +95,7 @@ function PiecesBody({ jeweler }: { jeweler: { id: string; name: string; business
         return r.ok ? { ok: true, value: r.registered } : { ok: false, text: t('traceability.registerUnreadable'), raw: r.detail };
       },
       async upload(record) {
-        const up = await paced(() => uploadFile(session.withKey((k) => k), record, CHAIN_ID),
+        const up = await paced(() => session.withSecret((s) => uploadFile(s, record, CHAIN_ID)),
           (r) => !r.ok && (r.status === 429 || r.status === 503), sleep);
         return up.ok ? { ok: true, value: up.hash } : { ok: false, text: t('traceability.uploadFailed'), raw: `${up.status} ${up.error}` };
       },

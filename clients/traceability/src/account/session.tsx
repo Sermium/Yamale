@@ -24,7 +24,7 @@ import { addressOfPublicKey, compressedPublicKey } from '../../../sdk/src/jewel.
 import { isCodeRefusal } from '../../../shared/account/signin.ts';
 import { depositResetCopy } from '../../../shared/account/reset.ts';
 import { forgetPq, heldSecret, lookOnly, startFirstOpen, subscribePq, type PqContext } from '../../../shared/account/pqstate.ts';
-import { signingKey } from '../../../sdk/src/accountsecret.ts';
+import { secretSeed, signingKey } from '../../../sdk/src/accountsecret.ts';
 
 /** The sponsor's current message list version (traceabilityapi ownerList). */
 export const SPONSOR_LIST = 4;
@@ -55,9 +55,16 @@ export interface Session {
    * reads the post-quantum seed from it.
    */
   withKey<T>(use: (key: Uint8Array) => T): T;
+  /**
+   * The account secret for a signed API request, once the first open in flight
+   * (which claims the post-quantum binding) is over. Everything that signs a
+   * request to an API goes through this; withKey stays for the chain wallet
+   * and the card vault's key agreement, which need no binding.
+   */
+  withSecret<T>(use: (secret: Uint8Array) => T | Promise<T>): Promise<T>;
   submit(messages: EncodeObject[], granter: string | null): Promise<SubmitResult>;
   submitAsOwner(messages: EncodeObject[]): Promise<SubmitResult>;
-  ensureSponsored(): Promise<'sponsored' | 'unavailable' | 'refused'>;
+  ensureSponsored(): Promise<'sponsored' | 'unavailable' | 'refused' | 'no-pq-key'>;
   /** Throws WrongPassword when the password does not open this account's key. */
   /** 'code' when the email code is missing, wrong or expired: ask for it again. */
   protect(password: string, emailCode?: EmailCode): Promise<'enrolled' | 'unavailable' | 'email-in-use' | 'code'>;
@@ -70,7 +77,7 @@ export interface Session {
 
 /** Owners hold no coins: without the platform's allowance an owner cannot act. */
 export class SponsorshipUnavailable extends Error {
-  constructor(public readonly state: 'unavailable' | 'refused') {
+  constructor(public readonly state: 'unavailable' | 'refused' | 'no-pq-key') {
     super(`fees cannot be sponsored: ${state}`);
     this.name = 'SponsorshipUnavailable';
   }
@@ -146,7 +153,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
       held();
       setAccount(readAccount());
-    });
+    }).catch(() => undefined);
   }, [held]);
 
   // An account handed over by accounts.yamaletech.com right after signing in
@@ -169,6 +176,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return use(k);
   }, [touch, held]);
 
+  const withSecret = useCallback(async <T,>(use: (secret: Uint8Array) => T | Promise<T>): Promise<T> => {
+    await firstOpenRef.current;
+    const k = held();
+    if (!k) throw new Error('locked');
+    touch();
+    return use(k);
+  }, [touch, held]);
+
   const ensureSponsored = useCallback(async () => {
     const current = readAccount();
     if (!current || !held()) return 'refused' as const;
@@ -179,7 +194,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     await firstOpenRef.current;
     const k = held();
     if (!k) return 'refused' as const;
-    if (k.length === 32) return 'unavailable' as const;
+    if (secretSeed(k) === null) return 'no-pq-key' as const;
     const out = await requestSponsorship(k, current.address, CHAIN_ID);
     if (out.ok) {
       setAccount(updateAccount({ sponsored: true, sponsorList: SPONSOR_LIST }));
@@ -283,12 +298,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       firstOpen(privateKey, password);
     },
     withKey,
+    withSecret,
     submit: submitWith,
     submitAsOwner,
     ensureSponsored,
     protect,
     saving,
-  }), [account, unlocked, sponsor, hold, firstOpen, lock, withKey, submitWith, submitAsOwner, ensureSponsored, protect, saving]);
+  }), [account, unlocked, sponsor, hold, firstOpen, lock, withKey, withSecret, submitWith, submitAsOwner, ensureSponsored, protect, saving]);
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
