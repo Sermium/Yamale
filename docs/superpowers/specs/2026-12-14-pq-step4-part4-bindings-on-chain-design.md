@@ -85,15 +85,19 @@ the owner votes.
 
 - **Reads the chain first.** `loadPq` asks the local node's REST
   (`--rest`, already a flag) for `PQBinding(address)`. A chain binding is live
-  for good. Without one it falls back to its own pending claim, live while not
-  expired, exactly as now. A chain answer is cached in memory for five
+  for good. Without one it falls back to its own record, exactly as now: a
+  pending claim is live while not expired, and a record it already made active
+  (an account activated at the API between part 3 and this part) stays live
+  until the account binds on chain. That is the transition: nothing is refused
+  that was accepted the day before the upgrade. A chain answer is cached in memory for five
   minutes; a NotFound is not cached. A REST failure is a storage fault (500),
   as an unreadable file is since part 3.
 - **The chain wins.** A claim (`pq-claim`) whose keys differ from the chain's
   binding answers 409, "this address's post-quantum keys are bound on chain".
   A claim of the chain's own keys answers 200, as for an active binding today.
-- **The read route** answers the chain's binding with `status: "active"` when
-  there is one, otherwise the pending claim, otherwise 404.
+- **The read route** answers the chain's binding with `state: "active"` and
+  `on_chain: true` when there is one, otherwise the file record (`on_chain:
+  false`), otherwise 404.
 - **`pq-activate` is retired.** It answers 410 Gone, "activation is now the
   transaction MsgBindPQKeys". The file store keeps its records; nothing is
   deleted.
@@ -135,9 +139,12 @@ the bytes the chain checks.
    through the chain and the API, a request signed with the bound key passes,
    a second bind with other keys is refused.
 
-There is nothing to migrate: no binding was active when part 3 went live, and
-an enrolled account activates only once the Pi's recovery service has backed
-its seed up.
+**Migration.** No binding was active when part 3 went live, but an unenrolled
+account that opens between part 3 and this upgrade is activated at the API.
+Such a record stays live (above), and the apps move it on chain: at every open,
+a binding the read route reports `state: "active"` with `on_chain: false` is
+sent as `MsgBindPQKeys`. An enrolled account activates only once the Pi's
+recovery service has backed its seed up, by transaction from the start.
 
 ## Out of scope
 
