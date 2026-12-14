@@ -68,7 +68,9 @@ type Deposit struct {
 	Signature []byte `json:"signature"`
 	// MLDSA65Signature is over the same digest, with context
 	// yamale/custodian/v1, by the account's bound ML-DSA-65 key. Registration
-	// does not need it (no binding can exist yet); a password change does.
+	// does not need it, though the key may already be bound (the same key
+	// registered under another email): that is harmless, since every later
+	// action on the account needs this second signature. A password change does.
 	MLDSA65Signature []byte `json:"mldsa65_signature,omitempty"`
 }
 

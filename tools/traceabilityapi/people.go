@@ -105,7 +105,7 @@ func (s *server) handlePersonPut(w http.ResponseWriter, r *http.Request) {
 	sum := sha256.Sum256(body)
 	address, err := s.signer(r, "person-save", func(a string) string { return a + "." + hex.EncodeToString(sum[:]) })
 	if err != nil {
-		refuse(w, http.StatusUnauthorized, err.Error())
+		refuseUnsigned(w, err)
 		return
 	}
 	var p person
@@ -133,7 +133,7 @@ func (s *server) handlePersonPut(w http.ResponseWriter, r *http.Request) {
 func (s *server) handlePersonMine(w http.ResponseWriter, r *http.Request) {
 	address, err := s.signer(r, "person-read", func(a string) string { return a })
 	if err != nil {
-		refuse(w, http.StatusUnauthorized, err.Error())
+		refuseUnsigned(w, err)
 		return
 	}
 	p, found, err := s.loadPerson(address)
@@ -191,7 +191,7 @@ func (s *server) handlePersonLookup(w http.ResponseWriter, r *http.Request) {
 	}
 	reader, err := s.signer(r, "person-lookup", func(string) string { return target })
 	if err != nil {
-		refuse(w, http.StatusUnauthorized, err.Error())
+		refuseUnsigned(w, err)
 		return
 	}
 	member, err := s.isMember(r, reader)

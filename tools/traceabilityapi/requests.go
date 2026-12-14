@@ -132,7 +132,7 @@ func (s *server) handleRequestCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	from, err := s.signer(r, "request-create", func(string) string { return sha256Hex(body) })
 	if err != nil {
-		refuse(w, http.StatusUnauthorized, err.Error())
+		refuseUnsigned(w, err)
 		return
 	}
 	var in requestInput
@@ -249,7 +249,7 @@ func firstNonEmpty(a, b string) string {
 func (s *server) handleRequestsMine(w http.ResponseWriter, r *http.Request) {
 	me, err := s.signer(r, "requests-read", func(a string) string { return a })
 	if err != nil {
-		refuse(w, http.StatusUnauthorized, err.Error())
+		refuseUnsigned(w, err)
 		return
 	}
 	s.mu.Lock()
@@ -293,7 +293,7 @@ func (s *server) handleRequestUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	who, err := s.signer(r, "request-update", func(string) string { return id + ":" + action + ":" + in.Tx })
 	if err != nil {
-		refuse(w, http.StatusUnauthorized, err.Error())
+		refuseUnsigned(w, err)
 		return
 	}
 

@@ -97,7 +97,7 @@ func (s *server) handleSponsor(w http.ResponseWriter, r *http.Request) {
 	}
 	address, err := s.signer(r, "sponsor", func(a string) string { return a })
 	if err != nil {
-		refuse(w, http.StatusUnauthorized, err.Error())
+		refuseUnsigned(w, err)
 		return
 	}
 

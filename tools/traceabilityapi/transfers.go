@@ -89,7 +89,7 @@ func (s *server) handleTransferNotify(w http.ResponseWriter, r *http.Request) {
 	}
 	sender, err := s.signer(r, "transfer-notify", func(string) string { return sha256Hex(body) })
 	if err != nil {
-		refuse(w, http.StatusUnauthorized, err.Error())
+		refuseUnsigned(w, err)
 		return
 	}
 	var n transferNotice

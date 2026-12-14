@@ -77,7 +77,7 @@ func (s *server) handleApply(w http.ResponseWriter, r *http.Request) {
 	sum := sha256.Sum256(body)
 	hash := hex.EncodeToString(sum[:])
 	if err := s.verify(c, "application", hash); err != nil {
-		refuse(w, http.StatusUnauthorized, err.Error())
+		refuseUnsigned(w, err)
 		return
 	}
 	address := c.address

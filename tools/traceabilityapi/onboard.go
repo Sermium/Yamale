@@ -78,7 +78,7 @@ func (s *server) handleOnboard(w http.ResponseWriter, r *http.Request) {
 	}
 	address, err := s.signer(r, "onboard", func(a string) string { return a + ":" + country })
 	if err != nil {
-		refuse(w, http.StatusUnauthorized, err.Error())
+		refuseUnsigned(w, err)
 		return
 	}
 

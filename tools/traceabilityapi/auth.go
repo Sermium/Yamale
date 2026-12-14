@@ -96,6 +96,25 @@ var (
 	errPqUnsignedR = errors.New("this request is not signed with the account's post-quantum key")
 )
 
+// pqStoreError is a binding that could not be read (a storage or JSON fault):
+// the server's failure, not the request's. refuseUnsigned answers it with a
+// 500 that names nothing, the detail (a file path) going only to the log.
+type pqStoreError struct{ err error }
+
+func (e pqStoreError) Error() string { return "the post-quantum key could not be read: " + e.err.Error() }
+func (e pqStoreError) Unwrap() error { return e.err }
+
+// refuseUnsigned answers a request whose signer() or verify() failed: 401 with
+// the reason, or serverFault's 500 when the binding could not be read.
+func refuseUnsigned(w http.ResponseWriter, err error) {
+	var store pqStoreError
+	if errors.As(err, &store) {
+		serverFault(w, err)
+		return
+	}
+	refuse(w, http.StatusUnauthorized, err.Error())
+}
+
 // verify checks the claimed signatures for purpose and subject: the secp256k1
 // one, and the ML-DSA-65 one by the key in the address's live binding
 // (pqbinding.go). pq-claim is exempt from the second: no binding can exist
@@ -112,7 +131,7 @@ func (s *server) verify(c claim, purpose, subject string) error {
 	}
 	rec, live, err := s.loadPq(c.address)
 	if err != nil {
-		return fmt.Errorf("the post-quantum key could not be read: %w", err)
+		return pqStoreError{err}
 	}
 	switch {
 	case !live && s.pqOptional:

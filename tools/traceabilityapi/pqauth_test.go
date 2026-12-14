@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -140,4 +142,26 @@ func TestOptionalToleratesAMissingSignatureButNotAWrongOne(t *testing.T) {
 	bindPq(t, s2, staff2, seedA, pqStateActive, 0)
 	require.Equal(t, http.StatusUnauthorized, upload(t, s2, staff2, seedB).Code)
 	require.Equal(t, http.StatusCreated, upload(t, s2, staff2, nil).Code)
+}
+
+// A binding that cannot be read is the server's fault: a 500 that names no
+// file, through verify(), signer() and catalogueSigner() alike, never a 401.
+func TestAnUnreadableBindingIsAServerFaultNotARefusal(t *testing.T) {
+	s, staff := requiredServer(t)
+	path := s.pqPath(addrOf(staff))
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.WriteFile(path, []byte("{not json"), 0o600))
+
+	file := upload(t, s, staff, seedA)
+	r := sign(t, request("GET", "/v1/people/me", nil), staff, "person-read", addrOf(staff), testNow.Unix())
+	person := serve(s, signPQ(t, r, seedA, "person-read", addrOf(staff), testNow.Unix()))
+	r = sign(t, request("GET", "/v1/catalogue", nil), staff, "catalogue-read", "1", testNow.Unix())
+	catalogue := serve(s, signPQ(t, r, seedA, "catalogue-read", "1", testNow.Unix()))
+
+	for name, w := range map[string]*httptest.ResponseRecorder{"verify": file, "signer": person, "catalogueSigner": catalogue} {
+		require.Equal(t, http.StatusInternalServerError, w.Code, name+": "+w.Body.String())
+		require.NotContains(t, w.Body.String(), "pqbinding", name)
+		require.NotContains(t, w.Body.String(), addrOf(staff), name)
+		require.NotContains(t, w.Body.String(), s.dir, name)
+	}
 }

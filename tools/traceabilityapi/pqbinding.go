@@ -166,7 +166,7 @@ func (s *server) handlePqClaim(w http.ResponseWriter, r *http.Request) {
 	digest := b.Digest()
 	signer, err := s.signer(r, "pq-claim", func(string) string { return b.Address + "." + digest })
 	if err != nil {
-		refuse(w, http.StatusUnauthorized, err.Error())
+		refuseUnsigned(w, err)
 		return
 	}
 	if signer != b.Address {
@@ -233,7 +233,7 @@ func (s *server) handlePqActivate(w http.ResponseWriter, r *http.Request) {
 	}
 	signer, err := s.signer(r, "pq-activate", func(string) string { return address + "." + req.Digest })
 	if err != nil {
-		refuse(w, http.StatusUnauthorized, err.Error())
+		refuseUnsigned(w, err)
 		return
 	}
 	if signer != address {

@@ -67,7 +67,7 @@ func (s *server) handleProfilePut(w http.ResponseWriter, r *http.Request) {
 	sum := sha256.Sum256(body)
 	address, err := s.signer(r, "profile", func(string) string { return id + "." + hex.EncodeToString(sum[:]) })
 	if err != nil {
-		refuse(w, http.StatusUnauthorized, err.Error())
+		refuseUnsigned(w, err)
 		return
 	}
 	var p profile

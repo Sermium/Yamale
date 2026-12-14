@@ -131,7 +131,7 @@ func (s *server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	hash := hex.EncodeToString(h.Sum(nil))
 	if err := s.verify(c, "file", hash); err != nil {
-		refuse(w, http.StatusUnauthorized, err.Error())
+		refuseUnsigned(w, err)
 		return
 	}
 

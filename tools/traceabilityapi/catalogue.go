@@ -251,7 +251,7 @@ func (s *server) catalogueSigner(w http.ResponseWriter, r *http.Request, limit i
 		return Jeweler{}, "", nil, false
 	}
 	if err := s.verify(c, purpose, sub); err != nil {
-		refuse(w, http.StatusUnauthorized, err.Error())
+		refuseUnsigned(w, err)
 		return Jeweler{}, "", nil, false
 	}
 	return j, c.address, body, true

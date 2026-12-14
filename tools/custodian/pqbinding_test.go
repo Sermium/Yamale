@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -236,9 +237,12 @@ func TestAPIBindings(t *testing.T) {
 		t.Cleanup(srv.Close)
 		return newAPIBindings(srv.URL + "/")
 	}
+	// The handler runs on the server's goroutine: it records the path, and the
+	// test asserts on it after the request, where require may stop the test.
+	var asked atomic.Value
 	answer := func(b pqsig.Binding) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
-			require.Equal(t, "/v1/pq/binding/"+binding.Address, r.URL.Path)
+			asked.Store(r.URL.Path)
 			_ = json.NewEncoder(w).Encode(map[string]any{"binding": b, "state": "active"})
 		}
 	}
@@ -247,6 +251,7 @@ func TestAPIBindings(t *testing.T) {
 	got, err := serve(answer(binding)).MLDSAKey(ctx, binding.Address)
 	require.NoError(t, err)
 	require.Equal(t, pub.Bytes(), got)
+	require.Equal(t, "/v1/pq/binding/"+binding.Address, asked.Load())
 
 	_, err = serve(func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) }).MLDSAKey(ctx, binding.Address)
 	require.ErrorIs(t, err, errNoBinding)
@@ -254,7 +259,9 @@ func TestAPIBindings(t *testing.T) {
 	_, err = serve(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(500) }).MLDSAKey(ctx, binding.Address)
 	require.ErrorIs(t, err, errRegistryDown)
 
+	asked.Store("")
 	_, err = serve(answer(other)).MLDSAKey(ctx, binding.Address)
+	require.Equal(t, "/v1/pq/binding/"+binding.Address, asked.Load())
 	require.Equal(t, errRegistryDown, err, "the client sees the plain message, not the verification detail")
 	require.Equal(t, msgDown, err.Error())
 
