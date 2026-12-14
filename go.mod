@@ -63,6 +63,8 @@ require (
 	google.golang.org/protobuf v1.36.11
 )
 
+require github.com/cloudflare/circl v1.6.5 // indirect
+
 require (
 	4d63.com/gocheckcompilerdirectives v1.3.0 // indirect
 	4d63.com/gochecknoglobals v0.2.2 // indirect
