@@ -15,7 +15,7 @@ import { signingKey } from './accountsecret.ts';
 import { compressedPublicKey, signArbitrary, toBase64, toHex } from './jewel.ts';
 import { pqSign, PQ_SIGNATURE_HEADER, REQUEST_CONTEXT } from './pqsign.ts';
 
-export type TraceabilityPurpose = 'file' | 'profile' | 'sponsor' | 'application' | 'catalogue-import' | 'catalogue-read' | 'design-save' | 'design-confirm' | 'cardvault-read' | 'cardvault-put' | 'onboard' | 'person-save' | 'person-read' | 'person-lookup' | 'transfer-notify' | 'request-create' | 'requests-read' | 'request-update' | 'pq-activate' | 'pq-claim';
+export type TraceabilityPurpose = 'file' | 'profile' | 'sponsor' | 'application' | 'catalogue-import' | 'catalogue-read' | 'design-save' | 'design-confirm' | 'cardvault-read' | 'cardvault-put' | 'onboard' | 'person-save' | 'person-read' | 'person-lookup' | 'transfer-notify' | 'request-create' | 'requests-read' | 'request-update' | 'pq-claim';
 
 const utf8 = new TextEncoder();
 
