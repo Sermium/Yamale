@@ -13,7 +13,7 @@ import { signingKey } from '../../sdk/src/accountsecret.ts';
 import { bindingDigest, newPqSeed, type Binding } from '../../sdk/src/pqbinding.ts';
 import { resealBiometrics } from './biometric.ts';
 import { readAccount, resealAccount, sealedVersion, updateAccount, type KeyStore } from './device.ts';
-import { activateBinding, claimBinding, readBinding } from './pqclient.ts';
+import { activateBinding, claimBinding, readBinding, type ActivateResult, type PqChain } from './pqclient.ts';
 import { activate, firstOpen, lost, type FirstOpenDeps, type PqOutcome } from './pqfirstopen.ts';
 import { backUpSecret } from './reset.ts';
 import { startSignIn, type Started } from './signin.ts';
@@ -24,6 +24,14 @@ export interface PqContext {
   lang?: string;
   fetchImpl?: typeof fetch;
   store?: KeyStore;
+  /**
+   * Where activation's transaction goes (MsgBindPQKeys, sponsored). Pay and
+   * Jewels give it; the accounts page has no chain of its own and leaves
+   * activation to the account's next open in one of them.
+   */
+  chain?: PqChain;
+  /** Tests only: ACTIVATE_WAIT_MS. */
+  activateWaitMs?: number;
 }
 
 export interface PqState {
@@ -53,6 +61,15 @@ export async function waitForFirstOpen(opening: Promise<unknown>, ms: number = F
     clearTimeout(timer);
   }
 }
+
+/**
+ * How long an open waits for activation's transaction (a sponsorship grant,
+ * then a block for the bind) before it goes on without it. The secret is
+ * version 2 by then and its pending claim already signs requests, so the
+ * app's signed calls (which wait at most FIRST_OPEN_WAIT_MS for the open) are
+ * not held up; the transaction carries on, and its commit says 'ready'.
+ */
+export const ACTIVATE_WAIT_MS = 5_000;
 
 let state: PqState = { outcome: null };
 const listeners = new Set<() => void>();
@@ -101,12 +118,45 @@ export function forgetPq(): void {
   set({ outcome: null });
 }
 
+/**
+ * Activation during an open: at most activateWaitMs, then 'unreachable' (the
+ * open says 'later', as it would offline) while the transaction goes on, on
+ * its own copy of the secret, zeroed when it ends. If it commits and nothing
+ * has happened since (no lock, no other outcome), the state becomes 'ready'.
+ * A late refusal changes nothing: the next open reads where the account stands.
+ */
+async function activateInTime(secret: Uint8Array, b: Binding, ctx: PqContext): Promise<ActivateResult> {
+  if (!ctx.chain) return 'unreachable';
+  const gen = generation;
+  const own = secret.slice();
+  const running = activateBinding(own, b, ctx).finally(() => own.fill(0));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), ctx.activateWaitMs ?? ACTIVATE_WAIT_MS); });
+  const first = await Promise.race([running, late]).finally(() => clearTimeout(timer));
+  if (first !== 'late') return first;
+  void running.then((a) => {
+    if (a === 'ok' && gen === generation && state.outcome === 'later') set({ outcome: 'ready' });
+  });
+  return 'unreachable';
+}
+
+/** The migration's bind (pqfirstopen.ts bindOnChain): in the background, on its own copy of the secret. */
+function bindInBackground(ctx: PqContext): FirstOpenDeps['bindOnChain'] {
+  if (!ctx.chain) return undefined;
+  return (secret, b) => {
+    const own = secret.slice();
+    void activateBinding(own, b, ctx).catch(() => 'unreachable').finally(() => own.fill(0));
+  };
+}
+
 function deps(ctx: PqContext, address: string, password: string | null): FirstOpenDeps {
   const f = ctx.fetchImpl ?? fetch;
+  const bindOnChain = bindInBackground(ctx);
   return {
     read: (a) => readBinding(a, f),
     claim: (s, b) => claimBinding(s, b, ctx.chainId, f),
-    activate: (s, b) => activateBinding(s, b, ctx.chainId, f),
+    activate: (s, b) => activateInTime(s, b, ctx),
+    ...(bindOnChain ? { bindOnChain } : {}),
     ...(password === null ? {} : {
       keep: async (s: Uint8Array) => {
         await resealAccount(s, password, ctx.store);
@@ -180,13 +230,15 @@ export async function backedUpElsewhere(secret: Uint8Array): Promise<void> {
   const gen = generation;
   const digest = bindingDigest(p.binding);
   if (digest) updateAccount({ pqBackup: digest }, p.ctx.store);
-  const done = await activate({ activate: (s, b) => activateBinding(s, b, p.ctx.chainId, p.ctx.fetchImpl ?? fetch) }, p.secret, p.binding);
+  const done = await activate({ activate: (s, b) => activateBinding(s, b, p.ctx) }, p.secret, p.binding);
   // Locked meanwhile: publish nothing and leave whatever is pending now alone.
   if (gen !== generation) return;
   // On a 409 nothing is resealed here: the caller has just resealed the device
   // copy under the NEW password, while p.password is the old one. The next
   // password open discards the version 2 seed with the right password.
-  if ((done.outcome === 'ready' || done.outcome === 'elsewhere') && pending === p) { p.secret.fill(0); pending = null; }
+  // Without a chain (the accounts page) the back-up is all this page can do:
+  // the next open in an app activates, so nothing is held for it here.
+  if ((done.outcome === 'ready' || done.outcome === 'elsewhere' || !p.ctx.chain) && pending === p) { p.secret.fill(0); pending = null; }
   set({ outcome: done.outcome });
 }
 
@@ -264,11 +316,12 @@ export async function finishBackup(proof: { factor: string; answer: string; nonc
     }
     const digest = bindingDigest(p.binding);
     if (digest) updateAccount({ pqBackup: digest }, p.ctx.store);
-    const done = await activate({ activate: (s, b) => activateBinding(s, b, p.ctx.chainId, f) }, secret, p.binding);
+    // The person is waiting on the banner here: the whole transaction is waited for.
+    const done = await activate({ activate: (s, b) => activateBinding(s, b, p.ctx) }, secret, p.binding);
     if (locked()) return 'later';
     const outcome = done.outcome === 'elsewhere' ? await dropSeed(p, secret) : done.outcome;
     if (locked()) return 'later';
-    if ((done.outcome === 'ready' || done.outcome === 'elsewhere') && pending === p) { p.secret.fill(0); pending = null; }
+    if ((done.outcome === 'ready' || done.outcome === 'elsewhere' || !p.ctx.chain) && pending === p) { p.secret.fill(0); pending = null; }
     set({ outcome });
     return outcome;
   } catch {

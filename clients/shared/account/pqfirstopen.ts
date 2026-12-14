@@ -14,10 +14,15 @@
  *   4. Back up (enrolled accounts only): new holdings and a reset copy at both
  *      services, with the second step, keeping the current password. Done by
  *      the app once the person gives the code (pqstate.ts), then 5.
- *   5. Activate.
+ *   5. Activate: bind the keys on chain (MsgBindPQKeys, since part 4).
  *
  * Opened without the password (biometrics, a hand-off), it only looks: it can
  * neither keep a new seed nor back one up.
+ *
+ * A binding the API activated between part 3 and part 4 is live but not on
+ * chain: at every open (with the password or not) a copy that holds its seed
+ * sends it as MsgBindPQKeys, in the background (bindOnChain), until the read
+ * route says it is the chain's.
  *
  * Every effect is a parameter, so each branch is tested without a server.
  */
@@ -57,6 +62,13 @@ export interface FirstOpenDeps {
   read(address: string): Promise<BindingRead>;
   claim(secret: Uint8Array, b: Binding): Promise<ClaimResult>;
   activate(secret: Uint8Array, b: Binding): Promise<ActivateResult>;
+  /**
+   * Start binding an active binding the API holds but the chain does not, and
+   * return at once: the open never waits for it, and a failure is left for the
+   * next open. It takes its own copy of the secret if it needs one past the
+   * call. Absent where the app cannot send a transaction.
+   */
+  bindOnChain?: (secret: Uint8Array, b: Binding) => void;
   /** Seal this app's copy again with this secret. Absent when the account was opened without its password. */
   keep?: (secret: Uint8Array) => Promise<void>;
   servicesUp(): Promise<boolean>;
@@ -84,6 +96,8 @@ export async function firstOpen(input: FirstOpenInput, deps: FirstOpenDeps): Pro
 
   if (look.state === 'active') {
     if (!mine(look.binding, secret)) return parsed.version === 2 ? lost(input, deps) : { outcome: 'elsewhere', secret };
+    // Activated at the API before part 4: the same keys go on chain (spec, "Migration").
+    if (!look.onChain) deps.bindOnChain?.(secret, look.binding);
     // A version 2 secret that arrived some other way than this app's copy.
     if (input.sealed !== 2 && deps.keep) await deps.keep(secret);
     return { outcome: 'ready', secret };

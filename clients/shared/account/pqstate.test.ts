@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { secretV2 } from '../../sdk/src/accountsecret.ts';
-import { bindingDigest, bindingMatchesSeed, type Binding } from '../../sdk/src/pqbinding.ts';
+import { bindingDigest, bindingMatchesSeed, signBinding, type Binding } from '../../sdk/src/pqbinding.ts';
 import { adoptKey, forgetAccount, readAccount, resealAccount, sealedVersion, unlockAccount, updateAccount, type KeyStore } from './device.ts';
+import type { PqChain } from './pqclient.ts';
 import { backedUpElsewhere, backupPending, finishBackup, forgetPq, heldSecret, lookOnly, pqState, requestBackupCode, staleHere, startFirstOpen, type PqContext } from './pqstate.ts';
 import { changePassword } from './reset.ts';
 
@@ -15,10 +16,28 @@ function memory(): KeyStore {
   return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => { m.set(k, v); }, removeItem: (k) => { m.delete(k); } };
 }
 
-/** The traceability API's bindings and both account services, enough for these flows. */
-function world(opts: { activateConflict?: boolean; on?: (call: string) => Promise<void> | void } = {}) {
+const SPONSOR = 'http://api/v1/sponsor';
+
+/** Wait for what a background transaction does, polling; fails the test after `ms`. */
+async function until(done: () => boolean, ms = 5_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!done()) {
+    if (Date.now() > end) throw new Error('timed out waiting for the background transaction');
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+const settle = () => new Promise((r) => setTimeout(r, 50));
+const CONFLICT_LOG = 'failed to execute message; message index: 0: this address already has post-quantum keys bound; only governance can clear them';
+
+/**
+ * The traceability API's bindings, its sponsor, the chain and both account
+ * services, enough for these flows. A bind is the call 'BIND' in `calls`;
+ * `chainWait`, when given, holds every bind until it resolves.
+ */
+function world(opts: { activateConflict?: boolean; on?: (call: string) => Promise<void> | void; chain?: false;
+  chainWait?: () => Promise<void> } = {}) {
   const calls: string[] = [];
-  let binding: { b: Binding; state: 'pending' | 'active' } | null = null;
+  let binding: { b: Binding; state: 'pending' | 'active'; onChain: boolean } | null = null;
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
   const fetchImpl = (async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
@@ -26,26 +45,42 @@ function world(opts: { activateConflict?: boolean; on?: (call: string) => Promis
     // Something the app does while this request is in flight (a lock, another open).
     await opts.on?.(`${method} ${url}`);
     if (url.endsWith('/v1/health')) return json({ ok: true });
+    if (url === SPONSOR) {
+      if (method === 'POST' && !(init?.headers as Record<string, string> | undefined)?.['X-Yamale-Signature']) return json({ error: 'unsigned' }, 401);
+      return json({ granter: 'yml1sponsor' });
+    }
     if (url.includes('/v1/pq/binding')) {
-      if (method === 'GET') return binding ? json({ binding: binding.b, state: binding.state, expires_at: 1 }) : json({ error: 'none' }, 404);
-      if (url.endsWith('/activate')) {
-        if (!binding) return json({ error: 'none' }, 404);
-        if (opts.activateConflict) return json({ error: 'another binding is live' }, 409);
-        binding.state = 'active';
-        return json({});
-      }
+      if (method === 'GET') return binding ? json({ binding: binding.b, state: binding.state, expires_at: 1, on_chain: binding.onChain }) : json({ error: 'none' }, 404);
+      if (url.endsWith('/activate')) return json({ error: 'activation is now the transaction MsgBindPQKeys' }, 410);
       // A claim is a signed request (pq-claim), as the API requires since the Task 4 review.
       if (!(init?.headers as Record<string, string> | undefined)?.['X-Yamale-Signature']) return json({ error: 'unsigned' }, 401);
       const b = JSON.parse(String(init!.body)) as Binding;
       if (binding && bindingDigest(binding.b) !== bindingDigest(b)) return json({ error: 'taken' }, 409);
-      binding = binding ?? { b, state: 'pending' };
+      binding = binding ?? { b, state: 'pending', onChain: false };
       return json({});
     }
     if (url.endsWith('/v1/signin/start')) return json({ factor: 'totp' });
     return json({ address: 'x' });
   }) as unknown as typeof fetch;
-  const ctx: PqContext = { services: { custodianUrl: 'http://custodian', recoveryUrl: 'http://recovery' }, chainId: 'yamale-test-1', fetchImpl, store: memory() };
-  return { ctx, calls, binding: () => binding };
+  const chain: PqChain = {
+    rpcUrl: 'http://rpc', sponsorUrl: SPONSOR, sponsorList: 5,
+    connect: (_signer, options) => ({
+      async submit() {
+        calls.push('BIND');
+        await opts.on?.('BIND');
+        await opts.chainWait?.();
+        if (options.feeGranter !== 'yml1sponsor') return { succeeded: false, code: 13, raw: { rawLog: 'insufficient fee' } } as never;
+        if (opts.activateConflict) return { succeeded: false, code: 1107, raw: { rawLog: CONFLICT_LOG } } as never;
+        // The chain holds whatever the account claimed at the API (the claim is what this stand-in knows of the keys).
+        if (binding) { binding.state = 'active'; binding.onChain = true; }
+        return { succeeded: true, code: 0, raw: { rawLog: '' } } as never;
+      },
+      disconnect() {},
+    }),
+  };
+  const ctx: PqContext = { services: { custodianUrl: 'http://custodian', recoveryUrl: 'http://recovery' }, chainId: 'yamale-test-1', fetchImpl, store: memory(),
+    ...(opts.chain === false ? {} : { chain }) };
+  return { ctx, calls, chain, binding: () => binding, bind: (b: Binding, onChain: boolean) => { binding = { b, state: 'active', onChain }; } };
 }
 
 test('an account only on this device is upgraded and its binding made active in one open', async () => {
@@ -59,6 +94,9 @@ test('an account only on this device is upgraded and its binding made active in 
   assert.equal(next.length, 65);
   assert.equal(pqState().outcome, 'ready');
   assert.equal(w.binding()!.state, 'active');
+  assert.equal(w.binding()!.onChain, true, 'bound by the transaction');
+  assert.equal(w.calls.filter((c) => c === 'BIND').length, 1);
+  assert.ok(!w.calls.some((c) => c.endsWith('/activate')), 'the retired route is never called');
   const here = readAccount(w.ctx.store)!;
   assert.equal(sealedVersion(here), 2);
   assert.deepEqual(await unlockAccount(here, PASSWORD), next);
@@ -220,7 +258,7 @@ test('a back-up that finishes after a lock publishes nothing, activates nothing,
   assert.ok((await requestBackupCode()).ok);
   lockAt = 'POST http://custodian/v1/password';
   await finishBackup({ factor: 'totp', answer: '123456' });
-  assert.ok(!w.calls.some((c) => c.endsWith('/activate')), 'nothing activated after the lock');
+  assert.ok(!w.calls.includes('BIND'), 'nothing activated after the lock');
   assert.equal(w.binding()!.state, 'pending');
   assert.equal(pqState().outcome, 'backup', 'the newer open\'s state, not the old back-up\'s');
   assert.ok(backupPending(), 'the newer open\'s back-up is still held');
@@ -235,7 +273,7 @@ test('a lock while the activation runs: nothing published, and a refused activat
   for (const activateConflict of [false, true]) {
     forgetPq();
     let armed = false;
-    const w = world({ activateConflict, on: (call) => { if (armed && call.endsWith('/activate')) { armed = false; forgetPq(); } } });
+    const w = world({ activateConflict, on: (call) => { if (armed && call === 'BIND') { armed = false; forgetPq(); } } });
     await waitingForBackup(w);
     assert.ok((await requestBackupCode()).ok);
     armed = true;
@@ -276,7 +314,7 @@ test('a password change reported after a lock publishes nothing and leaves a new
   updateAccount({ protection: 'enrolled' }, later.ctx.store);
   let armed = false;
   const w = world({ on: async (call) => {
-    if (!armed || !call.endsWith('/activate')) return;
+    if (!armed || call !== 'BIND') return;
     armed = false;
     forgetPq(); // locked while the activation runs
     await startFirstOpen(key(), PASSWORD, later.ctx); // and opened again
@@ -307,4 +345,104 @@ test('a password change whose reset copy a service refused leaves the binding pe
   forgetPq();
   await startFirstOpen(await unlockAccount(readAccount(w.ctx.store)!, NEW_PASSWORD), NEW_PASSWORD, w.ctx);
   assert.equal(pqState().outcome, 'backup', 'the back-up step is offered again');
+});
+
+test('a slow chain does not hold the open: the secret is version 2 at once, and the commit says ready', async () => {
+  forgetPq();
+  let release!: () => void;
+  const held = new Promise<void>((r) => { release = r; });
+  const w = world({ chainWait: () => held });
+  w.ctx.activateWaitMs = 20;
+  await adoptKey(key(), 'a@b.c', PASSWORD, w.ctx.store);
+  const next = await startFirstOpen(key(), PASSWORD, w.ctx);
+  assert.equal(next.length, 65, 'the claim signs requests already');
+  assert.equal(pqState().outcome, 'later', 'nothing for the banner to say yet');
+  assert.equal(w.binding()!.state, 'pending');
+  release();
+  await until(() => pqState().outcome === 'ready');
+  assert.equal(w.binding()!.onChain, true);
+  assert.ok(next.some((b) => b !== 0), 'the transaction zeroed its own copy, not the app\'s');
+});
+
+test('a slow chain that commits after a lock publishes nothing', async () => {
+  forgetPq();
+  let release!: () => void;
+  const held = new Promise<void>((r) => { release = r; });
+  const w = world({ chainWait: () => held });
+  w.ctx.activateWaitMs = 20;
+  await adoptKey(key(), 'a@b.c', PASSWORD, w.ctx.store);
+  await startFirstOpen(key(), PASSWORD, w.ctx);
+  forgetPq();
+  release();
+  await until(() => w.binding()!.onChain);
+  await settle();
+  assert.equal(pqState().outcome, null);
+});
+
+test('an account the API activated before part 4 is bound on chain in the background at the next open', async () => {
+  forgetPq();
+  let release!: () => void;
+  const held = new Promise<void>((r) => { release = r; });
+  const w = world({ chainWait: () => held });
+  const seed = new Uint8Array(32).fill(1);
+  const secret = secretV2(key(), seed);
+  await adoptKey(secret, 'a@b.c', PASSWORD, w.ctx.store);
+  w.bind(signBinding(key(), seed), false);
+  // The chain does not answer yet: the open does not wait for it.
+  const next = await startFirstOpen(secret, PASSWORD, w.ctx);
+  assert.equal(next, secret);
+  assert.equal(pqState().outcome, 'ready');
+  release();
+  await until(() => w.binding()!.onChain);
+  await settle();
+  assert.equal(w.calls.filter((c) => c === 'BIND').length, 1, 'one bind');
+  assert.equal(w.binding()!.onChain, true);
+  assert.deepEqual(secret, secretV2(key(), seed), 'the app\'s secret is untouched');
+  // Once on chain, an open sends nothing.
+  await startFirstOpen(secret, PASSWORD, w.ctx);
+  await lookOnly(secret, w.ctx);
+  await settle();
+  assert.equal(w.calls.filter((c) => c === 'BIND').length, 1, 'none once the chain holds it');
+});
+
+test('a look without the password also moves an API-activated binding on chain', async () => {
+  forgetPq();
+  const w = world();
+  const seed = new Uint8Array(32).fill(1);
+  const secret = secretV2(key(), seed);
+  await adoptKey(secret, 'a@b.c', PASSWORD, w.ctx.store);
+  w.bind(signBinding(key(), seed), false);
+  await lookOnly(secret, w.ctx);
+  await until(() => w.binding()!.onChain);
+  assert.equal(w.calls.filter((c) => c === 'BIND').length, 1);
+});
+
+test('without a chain (the accounts page) the claim stays pending, and the next open in an app binds it', async () => {
+  forgetPq();
+  const page = world({ chain: false });
+  await adoptKey(key(), 'a@b.c', PASSWORD, page.ctx.store);
+  const next = await startFirstOpen(key(), PASSWORD, page.ctx);
+  assert.equal(next.length, 65);
+  assert.equal(pqState().outcome, 'later');
+  assert.equal(page.binding()!.state, 'pending');
+  assert.ok(!page.calls.includes('BIND') && !page.calls.some((c) => c.includes('sponsor')), 'nothing sent toward a chain');
+  // The same account, opened in an app: the same API, and a chain.
+  const app: PqContext = { ...page.ctx, chain: page.chain };
+  await startFirstOpen(next, PASSWORD, app);
+  assert.equal(pqState().outcome, 'ready');
+  assert.equal(page.calls.filter((c) => c === 'BIND').length, 1);
+  assert.equal(page.binding()!.onChain, true);
+});
+
+test('a back-up finished on the accounts page holds nothing afterwards; an app activates at the next open', async () => {
+  forgetPq();
+  const page = world({ chain: false });
+  await adoptKey(key(), 'a@b.c', PASSWORD, page.ctx.store);
+  updateAccount({ protection: 'enrolled' }, page.ctx.store);
+  const held = await startFirstOpen(key(), PASSWORD, page.ctx);
+  assert.ok((await requestBackupCode()).ok);
+  assert.equal(await finishBackup({ factor: 'totp', answer: '123456' }), 'later');
+  assert.equal(backupPending(), false, 'no password or secret kept for an activation this page cannot send');
+  assert.equal(readAccount(page.ctx.store)!.pqBackup, bindingDigest(page.binding()!.b));
+  assert.equal(page.binding()!.state, 'pending');
 });

@@ -206,8 +206,26 @@ async function fromKey(privateKey: Uint8Array, profile: Profile, opening: Promis
   return signer;
 }
 
-/** The first open of post-quantum step 4 (shared/account/pqstate.ts) runs with this. */
-const pq = (): PqContext => ({ services: SERVICES, chainId: CHAIN_ID, lang: lang() });
+/**
+ * The sponsor's message list that carries MsgBindPQKeys (traceabilityapi
+ * ownerList). This app's own transactions name no granter; activation does,
+ * because a new account exists on chain only once the sponsor's grant creates it.
+ */
+const SPONSOR_LIST = 5;
+
+/**
+ * The first open of post-quantum step 4 (shared/account/pqstate.ts) runs with
+ * this. Activation is the transaction MsgBindPQKeys, sent through this host's
+ * RPC proxy (as chain.ts sends payments) with the sponsor as fee granter; the
+ * sponsor is the accounts API's /v1/sponsor (deploy/nginx/yamale-account.conf).
+ */
+const pq = (): PqContext => ({
+  services: SERVICES, chainId: CHAIN_ID, lang: lang(),
+  chain: {
+    rpcUrl: `${typeof window !== 'undefined' ? window.location.origin : ''}/api/rpc/`,
+    sponsorUrl: '/api/accounts/v1/sponsor', sponsorList: SPONSOR_LIST, gasPrice: 0,
+  },
+});
 
 /**
  * The first open, in the background, on a copy of the secret. It resolves to

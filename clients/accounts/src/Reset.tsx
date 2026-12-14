@@ -25,7 +25,13 @@ import { PasswordField } from '../../shared/account/PasswordField.tsx';
 const lang = () => document.documentElement.lang || 'en';
 /** The chain the accounts API signs for, as in every app. */
 const CHAIN_ID = 'yamale-devnet-2';
-/** The first open of post-quantum step 4 (shared/account/pqstate.ts) runs with this. */
+/**
+ * The first open of post-quantum step 4 (shared/account/pqstate.ts) runs with
+ * this. It has no chain, deliberately: this page sends no transaction of its
+ * own, so it claims and backs up, and the account's next open in Pay or Jewels
+ * binds the keys on chain (MsgBindPQKeys). Until then the claim is pending,
+ * which signs every request as an active binding does.
+ */
 export const pqContext = (services: Services): PqContext => ({ services, chainId: CHAIN_ID, lang: lang() });
 const when = (ms: number) => new Date(ms).toLocaleString(lang(), { dateStyle: 'full', timeStyle: 'short' });
 const digits = (s: string) => s.replace(/\D/g, '').slice(0, 12);

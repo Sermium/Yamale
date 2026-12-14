@@ -14,7 +14,7 @@ import { ChainSigner, JEWEL_GAS, type EncodeObject, type SubmitResult } from '@y
 import { enrol, servicesAvailable, type EmailCode } from '../../../wallet/src/account/enrol.ts';
 import { forgetEnrolment, rememberEnrolment } from '../../../wallet/src/account/stored.ts';
 import { requestSponsorship, sponsorInfo } from '../api.ts';
-import { CHAIN_ID, GAS_PRICE, RPC_ENDPOINT, SERVICES } from '../config.ts';
+import { API, CHAIN_ID, GAS_PRICE, RPC_ENDPOINT, SERVICES } from '../config.ts';
 import {
   ACCOUNT_EXISTS, adoptKey, createAccount, forgetAccount, readAccount, unlockAccount, updateAccount, type StoredAccount,
 } from '../../../shared/account/device.ts';
@@ -28,14 +28,21 @@ import {
 } from '../../../shared/account/pqstate.ts';
 import { secretSeed, signingKey } from '../../../sdk/src/accountsecret.ts';
 
-/** The sponsor's current message list version (traceabilityapi ownerList). */
-export const SPONSOR_LIST = 4;
+/** The sponsor's current message list version (traceabilityapi ownerList); 5 carries MsgBindPQKeys. */
+export const SPONSOR_LIST = 5;
 import { sessionAccountState } from './sessionState.ts';
 
 const IDLE_MS = 10 * 60 * 1000;
 
-/** The first open of post-quantum step 4 (shared/account/pqstate.ts) runs with this. */
-const pqContext = (): PqContext => ({ services: SERVICES, chainId: CHAIN_ID, lang: document.documentElement.lang || 'en' });
+/**
+ * The first open of post-quantum step 4 (shared/account/pqstate.ts) runs with
+ * this. Activation is the transaction MsgBindPQKeys, signed by the account and
+ * paid by the sponsor, as the owner's other messages are (submitAsOwner).
+ */
+const pqContext = (): PqContext => ({
+  services: SERVICES, chainId: CHAIN_ID, lang: document.documentElement.lang || 'en',
+  chain: { rpcUrl: RPC_ENDPOINT, sponsorUrl: `${API}/v1/sponsor`, sponsorList: SPONSOR_LIST, gasPrice: GAS_PRICE },
+});
 
 export interface Session {
   account: StoredAccount | null;

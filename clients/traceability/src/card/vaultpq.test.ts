@@ -21,7 +21,7 @@ function pins(): Pins & { map: Map<string, string> } {
   const map = new Map<string, string>();
   return { map, get: (a) => map.get(a) ?? null, set: (a, d) => { map.set(a, d); } };
 }
-const active = (b: Binding): BindingRead => ({ state: 'active', binding: b, expiresAt: 0 });
+const active = (b: Binding): BindingRead => ({ state: 'active', binding: b, expiresAt: 0, onChain: true });
 const card = new Uint8Array(32).fill(9);
 
 const shop = account(1);
@@ -40,7 +40,7 @@ test('an active binding that checks out gets a version 2 box, and is pinned', ()
 
 test('no binding, or a pending one, keeps the old box', () => {
   assert.deepEqual(recipientFor(staff.address, { state: 'none' }, pins()), { recipient: { box: 'v1' } });
-  assert.deepEqual(recipientFor(staff.address, { state: 'pending', binding: staff.binding, expiresAt: 0 }, pins()), { recipient: { box: 'v1' } });
+  assert.deepEqual(recipientFor(staff.address, { state: 'pending', binding: staff.binding, expiresAt: 0, onChain: false }, pins()), { recipient: { box: 'v1' } });
   assert.deepEqual(recipientFor(staff.address, { state: 'unreachable', detail: 'x' }, pins()), { recipient: { box: 'none' } });
 });
 
