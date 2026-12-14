@@ -131,6 +131,11 @@ Spec: `docs/superpowers/specs/2026-12-14-pq-step4-part4-bindings-on-chain-design
 
 - [ ] Step 1: Build the Linux `blockchaind` from the branch; follow the devnet-2 coordinated-upgrade recipe in memory (`devnet2-upgrade-run-recipe.md`, `chain-on-yamale-us.md`): propose `pq-bindings` at a height ~30 min of voting ahead, hand the owner the vote command (never cast it), stage the binary on both validators for the upgrade height.
 - [ ] Step 2: After the height: both validators past it; `blockchaind q alias pq-bindings` answers an empty list.
-- [ ] Step 3: Deploy the API (`install-traceability.sh --api`, backups `.prev-<stamp>`), then the accounts page, Pay and Jewels (as in part 3).
-- [ ] Step 4: Live check with a throwaway key and seed: claim; get sponsored; send `MsgBindPQKeys`; read it from the chain and from the API (status active); a request signed with the bound key passes; a claim with other keys → 409; a second bind with other keys refused by the chain.
+- [ ] Step 3: Order is load-bearing (final review, 2026-12-14):
+  - **The API only after the upgrade height.** Before it, the node's gateway answers 501 for the unknown route, which the API turns into 500 on every signed request (and the custodian's check fails with it).
+  - **The API before the apps**, so the sponsor answers list 5 and re-grants.
+  - **The gate (`deploy-gate.sh`) before Pay**, for `/api/accounts/v1/sponsor`.
+  - Then the accounts page, Pay and Jewels (as in part 3), backups `.prev-<stamp>` throughout.
+- [ ] Step 3b: Measure `BIND_PQ_GAS`: simulate a `MsgBindPQKeys` against the upgraded chain and confirm 1,500,000 covers it with margin.
+- [ ] Step 4: Live check with a throwaway key and seed: claim; get sponsored; send `MsgBindPQKeys`; read it from the chain and from the API (status active); a request signed with the bound key passes; a claim with other keys → 409; a second bind with other keys refused by the chain. Migration: a binding the API activated before the upgrade (state active, on_chain false) is sent as `MsgBindPQKeys` at its next open in Pay or Jewels, and the read route then reports `on_chain: true`. Run the Jewels smoke script once.
 - [ ] Step 5: Record: `docs/scope/gaps.md` row next to the part 3 row; memory `pq-step4-deployed.md`; commit locally.
