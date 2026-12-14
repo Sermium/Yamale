@@ -56,6 +56,17 @@ service Msg {
   // RevokeRole removes one such grant. The same signers as GrantRole.
   rpc RevokeRole(MsgRevokeRole) returns (MsgRevokeRoleResponse);
 
+  // BindPQKeys records the sender's post-quantum keys against their address.
+  //
+  // First write wins: an address that already has a binding is refused unless
+  // the keys are identical, in which case the message succeeds and says so, so
+  // a client that lost the response can safely send it again. Replacing a
+  // binding is governance's act (MsgClearPQBinding), never the owner's.
+  rpc BindPQKeys(MsgBindPQKeys) returns (MsgBindPQKeysResponse);
+
+  // ClearPQBinding removes an account's binding. Governance only.
+  rpc ClearPQBinding(MsgClearPQBinding) returns (MsgClearPQBindingResponse);
+
   // UpdateParams sets the module parameters. Governance only, and since the
   // administrator list moved to the role registry it sets exactly one.
   rpc UpdateParams(MsgUpdateParams) returns (MsgUpdateParamsResponse);
@@ -461,6 +472,71 @@ message MsgRevokeRole {
 
 // MsgRevokeRoleResponse is empty.
 message MsgRevokeRoleResponse {}
+
+// MsgBindPQKeys binds the signer's address to its post-quantum keys.
+//
+// The chain checks that the secp256k1 key hashes to the signer, that both
+// signatures verify over the binding message, and that every length is exact,
+// and refuses the message otherwise. The signer is the account being bound:
+// nobody can bind keys to an address on its behalf, which is the point.
+//
+// First write wins. An address that is already bound is refused with "this
+// address already has post-quantum keys bound; only governance can clear
+// them", except when the message carries the same keys, which succeeds with
+// already_bound set. See MsgClearPQBinding.
+message MsgBindPQKeys {
+  option (cosmos.msg.v1.signer) = "signer";
+  option (amino.name) = "blockchain/x/alias/MsgBindPQKeys";
+
+  // signer is the account being bound.
+  string signer = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+
+  // secp256k1_public_key is 33 bytes, compressed, and must hash to signer.
+  bytes secp256k1_public_key = 2 [(gogoproto.customname) = "Secp256k1PublicKey"];
+
+  // xwing_public_key is 1,216 bytes of X-Wing.
+  bytes xwing_public_key = 3;
+
+  // mldsa65_public_key is 1,952 bytes of ML-DSA-65.
+  bytes mldsa65_public_key = 4;
+
+  // secp256k1_signature is 64 bytes over the binding message.
+  bytes secp256k1_signature = 5 [(gogoproto.customname) = "Secp256k1Signature"];
+
+  // mldsa65_signature is 3,309 bytes over the same message.
+  bytes mldsa65_signature = 6;
+}
+
+// MsgBindPQKeysResponse says whether this call wrote anything.
+message MsgBindPQKeysResponse {
+  // already_bound is true when the address already held exactly these keys, so
+  // nothing was written. It is how a retried message is told from a first one.
+  bool already_bound = 1;
+}
+
+// MsgClearPQBinding removes the binding of one address. Governance only.
+//
+// The owner cannot do this, deliberately. A key that can clear its own binding
+// can be used to clear it and bind attacker-chosen post-quantum keys in its
+// place, which would turn the binding from a defence into the way in. Clearing
+// is for the account whose post-quantum keys are lost or compromised, and it
+// takes a governance decision made with the owner's evidence.
+message MsgClearPQBinding {
+  option (cosmos.msg.v1.signer) = "authority";
+  option (amino.name) = "blockchain/x/alias/MsgClearPQBinding";
+
+  // authority is the governance module account. Any other signer is refused.
+  string authority = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+
+  // address is the account whose binding is removed.
+  string address = 2 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+
+  // reason is recorded in the pq_binding_cleared event. At most 512 bytes.
+  string reason = 3;
+}
+
+// MsgClearPQBindingResponse is empty.
+message MsgClearPQBindingResponse {}
 
 // MsgUpdateParams sets the module parameters. Governance only.
 //

@@ -9,6 +9,7 @@ import _m0 from "protobufjs/minimal.js";
 import { Alias } from "./alias.ts";
 import { Jurisdiction } from "./jurisdiction.ts";
 import { Params } from "./params.ts";
+import { PQBinding } from "./pq_binding.ts";
 import { RoleGrant } from "./role.ts";
 import { AuditorGrant, RegulatorAppointment, ViewingKey } from "./viewing_key.ts";
 
@@ -90,6 +91,14 @@ export interface GenesisState {
    * holds while looking to a human like chain-wide authority.
    */
   roleGrants: RoleGrant[];
+  /**
+   * pq_bindings is every account's post-quantum binding.
+   *
+   * Validate re-verifies both signatures of each rather than trusting them:
+   * nothing re-examines a record written at height zero, and a binding that
+   * was never proven would be read by every service as if it had been.
+   */
+  pqBindings: PQBinding[];
 }
 
 function createBaseGenesisState(): GenesisState {
@@ -102,6 +111,7 @@ function createBaseGenesisState(): GenesisState {
     regulators: [],
     auditorGrants: [],
     roleGrants: [],
+    pqBindings: [],
   };
 }
 
@@ -130,6 +140,9 @@ export const GenesisState = {
     }
     for (const v of message.roleGrants) {
       RoleGrant.encode(v!, writer.uint32(66).fork()).ldelim();
+    }
+    for (const v of message.pqBindings) {
+      PQBinding.encode(v!, writer.uint32(74).fork()).ldelim();
     }
     return writer;
   },
@@ -197,6 +210,13 @@ export const GenesisState = {
 
           message.roleGrants.push(RoleGrant.decode(reader, reader.uint32()));
           continue;
+        case 9:
+          if (tag !== 74) {
+            break;
+          }
+
+          message.pqBindings.push(PQBinding.decode(reader, reader.uint32()));
+          continue;
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -225,6 +245,9 @@ export const GenesisState = {
         : [],
       roleGrants: globalThis.Array.isArray(object?.roleGrants)
         ? object.roleGrants.map((e: any) => RoleGrant.fromJSON(e))
+        : [],
+      pqBindings: globalThis.Array.isArray(object?.pqBindings)
+        ? object.pqBindings.map((e: any) => PQBinding.fromJSON(e))
         : [],
     };
   },
@@ -255,6 +278,9 @@ export const GenesisState = {
     if (message.roleGrants?.length) {
       obj.roleGrants = message.roleGrants.map((e) => RoleGrant.toJSON(e));
     }
+    if (message.pqBindings?.length) {
+      obj.pqBindings = message.pqBindings.map((e) => PQBinding.toJSON(e));
+    }
     return obj;
   },
 
@@ -273,6 +299,7 @@ export const GenesisState = {
     message.regulators = object.regulators?.map((e) => RegulatorAppointment.fromPartial(e)) || [];
     message.auditorGrants = object.auditorGrants?.map((e) => AuditorGrant.fromPartial(e)) || [];
     message.roleGrants = object.roleGrants?.map((e) => RoleGrant.fromPartial(e)) || [];
+    message.pqBindings = object.pqBindings?.map((e) => PQBinding.fromPartial(e)) || [];
     return message;
   },
 };

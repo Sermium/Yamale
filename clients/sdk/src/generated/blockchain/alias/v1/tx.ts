@@ -433,6 +433,65 @@ export interface MsgRevokeRoleResponse {
 }
 
 /**
+ * MsgBindPQKeys binds the signer's address to its post-quantum keys.
+ *
+ * The chain checks that the secp256k1 key hashes to the signer, that both
+ * signatures verify over the binding message, and that every length is exact,
+ * and refuses the message otherwise. The signer is the account being bound:
+ * nobody can bind keys to an address on its behalf, which is the point.
+ *
+ * First write wins. An address that is already bound is refused with "this
+ * address already has post-quantum keys bound; only governance can clear
+ * them", except when the message carries the same keys, which succeeds with
+ * already_bound set. See MsgClearPQBinding.
+ */
+export interface MsgBindPQKeys {
+  /** signer is the account being bound. */
+  signer: string;
+  /** secp256k1_public_key is 33 bytes, compressed, and must hash to signer. */
+  secp256k1PublicKey: Uint8Array;
+  /** xwing_public_key is 1,216 bytes of X-Wing. */
+  xwingPublicKey: Uint8Array;
+  /** mldsa65_public_key is 1,952 bytes of ML-DSA-65. */
+  mldsa65PublicKey: Uint8Array;
+  /** secp256k1_signature is 64 bytes over the binding message. */
+  secp256k1Signature: Uint8Array;
+  /** mldsa65_signature is 3,309 bytes over the same message. */
+  mldsa65Signature: Uint8Array;
+}
+
+/** MsgBindPQKeysResponse says whether this call wrote anything. */
+export interface MsgBindPQKeysResponse {
+  /**
+   * already_bound is true when the address already held exactly these keys, so
+   * nothing was written. It is how a retried message is told from a first one.
+   */
+  alreadyBound: boolean;
+}
+
+/**
+ * MsgClearPQBinding removes the binding of one address. Governance only.
+ *
+ * The owner cannot do this, deliberately. A key that can clear its own binding
+ * can be used to clear it and bind attacker-chosen post-quantum keys in its
+ * place, which would turn the binding from a defence into the way in. Clearing
+ * is for the account whose post-quantum keys are lost or compromised, and it
+ * takes a governance decision made with the owner's evidence.
+ */
+export interface MsgClearPQBinding {
+  /** authority is the governance module account. Any other signer is refused. */
+  authority: string;
+  /** address is the account whose binding is removed. */
+  address: string;
+  /** reason is recorded in the pq_binding_cleared event. At most 512 bytes. */
+  reason: string;
+}
+
+/** MsgClearPQBindingResponse is empty. */
+export interface MsgClearPQBindingResponse {
+}
+
+/**
  * MsgUpdateParams sets the module parameters. Governance only.
  *
  * It used to be the only way a foundation administrator was appointed or
@@ -1745,6 +1804,340 @@ export const MsgRevokeRoleResponse = {
   },
 };
 
+function createBaseMsgBindPQKeys(): MsgBindPQKeys {
+  return {
+    signer: "",
+    secp256k1PublicKey: new Uint8Array(0),
+    xwingPublicKey: new Uint8Array(0),
+    mldsa65PublicKey: new Uint8Array(0),
+    secp256k1Signature: new Uint8Array(0),
+    mldsa65Signature: new Uint8Array(0),
+  };
+}
+
+export const MsgBindPQKeys = {
+  encode(message: MsgBindPQKeys, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
+    if (message.signer !== "") {
+      writer.uint32(10).string(message.signer);
+    }
+    if (message.secp256k1PublicKey.length !== 0) {
+      writer.uint32(18).bytes(message.secp256k1PublicKey);
+    }
+    if (message.xwingPublicKey.length !== 0) {
+      writer.uint32(26).bytes(message.xwingPublicKey);
+    }
+    if (message.mldsa65PublicKey.length !== 0) {
+      writer.uint32(34).bytes(message.mldsa65PublicKey);
+    }
+    if (message.secp256k1Signature.length !== 0) {
+      writer.uint32(42).bytes(message.secp256k1Signature);
+    }
+    if (message.mldsa65Signature.length !== 0) {
+      writer.uint32(50).bytes(message.mldsa65Signature);
+    }
+    return writer;
+  },
+
+  decode(input: _m0.Reader | Uint8Array, length?: number): MsgBindPQKeys {
+    const reader = input instanceof _m0.Reader ? input : _m0.Reader.create(input);
+    let end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseMsgBindPQKeys();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1:
+          if (tag !== 10) {
+            break;
+          }
+
+          message.signer = reader.string();
+          continue;
+        case 2:
+          if (tag !== 18) {
+            break;
+          }
+
+          message.secp256k1PublicKey = reader.bytes();
+          continue;
+        case 3:
+          if (tag !== 26) {
+            break;
+          }
+
+          message.xwingPublicKey = reader.bytes();
+          continue;
+        case 4:
+          if (tag !== 34) {
+            break;
+          }
+
+          message.mldsa65PublicKey = reader.bytes();
+          continue;
+        case 5:
+          if (tag !== 42) {
+            break;
+          }
+
+          message.secp256k1Signature = reader.bytes();
+          continue;
+        case 6:
+          if (tag !== 50) {
+            break;
+          }
+
+          message.mldsa65Signature = reader.bytes();
+          continue;
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skipType(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): MsgBindPQKeys {
+    return {
+      signer: isSet(object.signer) ? globalThis.String(object.signer) : "",
+      secp256k1PublicKey: isSet(object.secp256k1PublicKey)
+        ? bytesFromBase64(object.secp256k1PublicKey)
+        : new Uint8Array(0),
+      xwingPublicKey: isSet(object.xwingPublicKey) ? bytesFromBase64(object.xwingPublicKey) : new Uint8Array(0),
+      mldsa65PublicKey: isSet(object.mldsa65PublicKey) ? bytesFromBase64(object.mldsa65PublicKey) : new Uint8Array(0),
+      secp256k1Signature: isSet(object.secp256k1Signature)
+        ? bytesFromBase64(object.secp256k1Signature)
+        : new Uint8Array(0),
+      mldsa65Signature: isSet(object.mldsa65Signature) ? bytesFromBase64(object.mldsa65Signature) : new Uint8Array(0),
+    };
+  },
+
+  toJSON(message: MsgBindPQKeys): unknown {
+    const obj: any = {};
+    if (message.signer !== "") {
+      obj.signer = message.signer;
+    }
+    if (message.secp256k1PublicKey.length !== 0) {
+      obj.secp256k1PublicKey = base64FromBytes(message.secp256k1PublicKey);
+    }
+    if (message.xwingPublicKey.length !== 0) {
+      obj.xwingPublicKey = base64FromBytes(message.xwingPublicKey);
+    }
+    if (message.mldsa65PublicKey.length !== 0) {
+      obj.mldsa65PublicKey = base64FromBytes(message.mldsa65PublicKey);
+    }
+    if (message.secp256k1Signature.length !== 0) {
+      obj.secp256k1Signature = base64FromBytes(message.secp256k1Signature);
+    }
+    if (message.mldsa65Signature.length !== 0) {
+      obj.mldsa65Signature = base64FromBytes(message.mldsa65Signature);
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<MsgBindPQKeys>): MsgBindPQKeys {
+    return MsgBindPQKeys.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<MsgBindPQKeys>): MsgBindPQKeys {
+    const message = createBaseMsgBindPQKeys();
+    message.signer = object.signer ?? "";
+    message.secp256k1PublicKey = object.secp256k1PublicKey ?? new Uint8Array(0);
+    message.xwingPublicKey = object.xwingPublicKey ?? new Uint8Array(0);
+    message.mldsa65PublicKey = object.mldsa65PublicKey ?? new Uint8Array(0);
+    message.secp256k1Signature = object.secp256k1Signature ?? new Uint8Array(0);
+    message.mldsa65Signature = object.mldsa65Signature ?? new Uint8Array(0);
+    return message;
+  },
+};
+
+function createBaseMsgBindPQKeysResponse(): MsgBindPQKeysResponse {
+  return { alreadyBound: false };
+}
+
+export const MsgBindPQKeysResponse = {
+  encode(message: MsgBindPQKeysResponse, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
+    if (message.alreadyBound !== false) {
+      writer.uint32(8).bool(message.alreadyBound);
+    }
+    return writer;
+  },
+
+  decode(input: _m0.Reader | Uint8Array, length?: number): MsgBindPQKeysResponse {
+    const reader = input instanceof _m0.Reader ? input : _m0.Reader.create(input);
+    let end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseMsgBindPQKeysResponse();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1:
+          if (tag !== 8) {
+            break;
+          }
+
+          message.alreadyBound = reader.bool();
+          continue;
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skipType(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): MsgBindPQKeysResponse {
+    return { alreadyBound: isSet(object.alreadyBound) ? globalThis.Boolean(object.alreadyBound) : false };
+  },
+
+  toJSON(message: MsgBindPQKeysResponse): unknown {
+    const obj: any = {};
+    if (message.alreadyBound !== false) {
+      obj.alreadyBound = message.alreadyBound;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<MsgBindPQKeysResponse>): MsgBindPQKeysResponse {
+    return MsgBindPQKeysResponse.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<MsgBindPQKeysResponse>): MsgBindPQKeysResponse {
+    const message = createBaseMsgBindPQKeysResponse();
+    message.alreadyBound = object.alreadyBound ?? false;
+    return message;
+  },
+};
+
+function createBaseMsgClearPQBinding(): MsgClearPQBinding {
+  return { authority: "", address: "", reason: "" };
+}
+
+export const MsgClearPQBinding = {
+  encode(message: MsgClearPQBinding, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
+    if (message.authority !== "") {
+      writer.uint32(10).string(message.authority);
+    }
+    if (message.address !== "") {
+      writer.uint32(18).string(message.address);
+    }
+    if (message.reason !== "") {
+      writer.uint32(26).string(message.reason);
+    }
+    return writer;
+  },
+
+  decode(input: _m0.Reader | Uint8Array, length?: number): MsgClearPQBinding {
+    const reader = input instanceof _m0.Reader ? input : _m0.Reader.create(input);
+    let end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseMsgClearPQBinding();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1:
+          if (tag !== 10) {
+            break;
+          }
+
+          message.authority = reader.string();
+          continue;
+        case 2:
+          if (tag !== 18) {
+            break;
+          }
+
+          message.address = reader.string();
+          continue;
+        case 3:
+          if (tag !== 26) {
+            break;
+          }
+
+          message.reason = reader.string();
+          continue;
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skipType(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): MsgClearPQBinding {
+    return {
+      authority: isSet(object.authority) ? globalThis.String(object.authority) : "",
+      address: isSet(object.address) ? globalThis.String(object.address) : "",
+      reason: isSet(object.reason) ? globalThis.String(object.reason) : "",
+    };
+  },
+
+  toJSON(message: MsgClearPQBinding): unknown {
+    const obj: any = {};
+    if (message.authority !== "") {
+      obj.authority = message.authority;
+    }
+    if (message.address !== "") {
+      obj.address = message.address;
+    }
+    if (message.reason !== "") {
+      obj.reason = message.reason;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<MsgClearPQBinding>): MsgClearPQBinding {
+    return MsgClearPQBinding.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<MsgClearPQBinding>): MsgClearPQBinding {
+    const message = createBaseMsgClearPQBinding();
+    message.authority = object.authority ?? "";
+    message.address = object.address ?? "";
+    message.reason = object.reason ?? "";
+    return message;
+  },
+};
+
+function createBaseMsgClearPQBindingResponse(): MsgClearPQBindingResponse {
+  return {};
+}
+
+export const MsgClearPQBindingResponse = {
+  encode(_: MsgClearPQBindingResponse, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
+    return writer;
+  },
+
+  decode(input: _m0.Reader | Uint8Array, length?: number): MsgClearPQBindingResponse {
+    const reader = input instanceof _m0.Reader ? input : _m0.Reader.create(input);
+    let end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseMsgClearPQBindingResponse();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skipType(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(_: any): MsgClearPQBindingResponse {
+    return {};
+  },
+
+  toJSON(_: MsgClearPQBindingResponse): unknown {
+    const obj: any = {};
+    return obj;
+  },
+
+  create(base?: DeepPartial<MsgClearPQBindingResponse>): MsgClearPQBindingResponse {
+    return MsgClearPQBindingResponse.fromPartial(base ?? {});
+  },
+  fromPartial(_: DeepPartial<MsgClearPQBindingResponse>): MsgClearPQBindingResponse {
+    const message = createBaseMsgClearPQBindingResponse();
+    return message;
+  },
+};
+
 function createBaseMsgUpdateParams(): MsgUpdateParams {
   return { authority: "", params: undefined };
 }
@@ -1904,6 +2297,17 @@ export interface Msg {
   /** RevokeRole removes one such grant. The same signers as GrantRole. */
   RevokeRole(request: MsgRevokeRole): Promise<MsgRevokeRoleResponse>;
   /**
+   * BindPQKeys records the sender's post-quantum keys against their address.
+   *
+   * First write wins: an address that already has a binding is refused unless
+   * the keys are identical, in which case the message succeeds and says so, so
+   * a client that lost the response can safely send it again. Replacing a
+   * binding is governance's act (MsgClearPQBinding), never the owner's.
+   */
+  BindPQKeys(request: MsgBindPQKeys): Promise<MsgBindPQKeysResponse>;
+  /** ClearPQBinding removes an account's binding. Governance only. */
+  ClearPQBinding(request: MsgClearPQBinding): Promise<MsgClearPQBindingResponse>;
+  /**
    * UpdateParams sets the module parameters. Governance only, and since the
    * administrator list moved to the role registry it sets exactly one.
    */
@@ -1926,6 +2330,8 @@ export class MsgClientImpl implements Msg {
     this.GrantAuditor = this.GrantAuditor.bind(this);
     this.GrantRole = this.GrantRole.bind(this);
     this.RevokeRole = this.RevokeRole.bind(this);
+    this.BindPQKeys = this.BindPQKeys.bind(this);
+    this.ClearPQBinding = this.ClearPQBinding.bind(this);
     this.UpdateParams = this.UpdateParams.bind(this);
   }
   RegisterAlias(request: MsgRegisterAlias): Promise<MsgRegisterAliasResponse> {
@@ -1980,6 +2386,18 @@ export class MsgClientImpl implements Msg {
     const data = MsgRevokeRole.encode(request).finish();
     const promise = this.rpc.request(this.service, "RevokeRole", data);
     return promise.then((data) => MsgRevokeRoleResponse.decode(_m0.Reader.create(data)));
+  }
+
+  BindPQKeys(request: MsgBindPQKeys): Promise<MsgBindPQKeysResponse> {
+    const data = MsgBindPQKeys.encode(request).finish();
+    const promise = this.rpc.request(this.service, "BindPQKeys", data);
+    return promise.then((data) => MsgBindPQKeysResponse.decode(_m0.Reader.create(data)));
+  }
+
+  ClearPQBinding(request: MsgClearPQBinding): Promise<MsgClearPQBindingResponse> {
+    const data = MsgClearPQBinding.encode(request).finish();
+    const promise = this.rpc.request(this.service, "ClearPQBinding", data);
+    return promise.then((data) => MsgClearPQBindingResponse.decode(_m0.Reader.create(data)));
   }
 
   UpdateParams(request: MsgUpdateParams): Promise<MsgUpdateParamsResponse> {

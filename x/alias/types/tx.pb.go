@@ -1204,6 +1204,261 @@ func (m *MsgRevokeRoleResponse) XXX_DiscardUnknown() {
 
 var xxx_messageInfo_MsgRevokeRoleResponse proto.InternalMessageInfo
 
+// MsgBindPQKeys binds the signer's address to its post-quantum keys.
+//
+// The chain checks that the secp256k1 key hashes to the signer, that both
+// signatures verify over the binding message, and that every length is exact,
+// and refuses the message otherwise. The signer is the account being bound:
+// nobody can bind keys to an address on its behalf, which is the point.
+//
+// First write wins. An address that is already bound is refused with "this
+// address already has post-quantum keys bound; only governance can clear
+// them", except when the message carries the same keys, which succeeds with
+// already_bound set. See MsgClearPQBinding.
+type MsgBindPQKeys struct {
+	// signer is the account being bound.
+	Signer string `protobuf:"bytes,1,opt,name=signer,proto3" json:"signer,omitempty"`
+	// secp256k1_public_key is 33 bytes, compressed, and must hash to signer.
+	Secp256k1PublicKey []byte `protobuf:"bytes,2,opt,name=secp256k1_public_key,json=secp256k1PublicKey,proto3" json:"secp256k1_public_key,omitempty"`
+	// xwing_public_key is 1,216 bytes of X-Wing.
+	XwingPublicKey []byte `protobuf:"bytes,3,opt,name=xwing_public_key,json=xwingPublicKey,proto3" json:"xwing_public_key,omitempty"`
+	// mldsa65_public_key is 1,952 bytes of ML-DSA-65.
+	Mldsa65PublicKey []byte `protobuf:"bytes,4,opt,name=mldsa65_public_key,json=mldsa65PublicKey,proto3" json:"mldsa65_public_key,omitempty"`
+	// secp256k1_signature is 64 bytes over the binding message.
+	Secp256k1Signature []byte `protobuf:"bytes,5,opt,name=secp256k1_signature,json=secp256k1Signature,proto3" json:"secp256k1_signature,omitempty"`
+	// mldsa65_signature is 3,309 bytes over the same message.
+	Mldsa65Signature []byte `protobuf:"bytes,6,opt,name=mldsa65_signature,json=mldsa65Signature,proto3" json:"mldsa65_signature,omitempty"`
+}
+
+func (m *MsgBindPQKeys) Reset()         { *m = MsgBindPQKeys{} }
+func (m *MsgBindPQKeys) String() string { return proto.CompactTextString(m) }
+func (*MsgBindPQKeys) ProtoMessage()    {}
+func (*MsgBindPQKeys) Descriptor() ([]byte, []int) {
+	return fileDescriptor_304d64f1b1d4cb86, []int{18}
+}
+func (m *MsgBindPQKeys) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgBindPQKeys) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgBindPQKeys.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgBindPQKeys) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgBindPQKeys.Merge(m, src)
+}
+func (m *MsgBindPQKeys) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgBindPQKeys) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgBindPQKeys.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgBindPQKeys proto.InternalMessageInfo
+
+func (m *MsgBindPQKeys) GetSigner() string {
+	if m != nil {
+		return m.Signer
+	}
+	return ""
+}
+
+func (m *MsgBindPQKeys) GetSecp256k1PublicKey() []byte {
+	if m != nil {
+		return m.Secp256k1PublicKey
+	}
+	return nil
+}
+
+func (m *MsgBindPQKeys) GetXwingPublicKey() []byte {
+	if m != nil {
+		return m.XwingPublicKey
+	}
+	return nil
+}
+
+func (m *MsgBindPQKeys) GetMldsa65PublicKey() []byte {
+	if m != nil {
+		return m.Mldsa65PublicKey
+	}
+	return nil
+}
+
+func (m *MsgBindPQKeys) GetSecp256k1Signature() []byte {
+	if m != nil {
+		return m.Secp256k1Signature
+	}
+	return nil
+}
+
+func (m *MsgBindPQKeys) GetMldsa65Signature() []byte {
+	if m != nil {
+		return m.Mldsa65Signature
+	}
+	return nil
+}
+
+// MsgBindPQKeysResponse says whether this call wrote anything.
+type MsgBindPQKeysResponse struct {
+	// already_bound is true when the address already held exactly these keys, so
+	// nothing was written. It is how a retried message is told from a first one.
+	AlreadyBound bool `protobuf:"varint,1,opt,name=already_bound,json=alreadyBound,proto3" json:"already_bound,omitempty"`
+}
+
+func (m *MsgBindPQKeysResponse) Reset()         { *m = MsgBindPQKeysResponse{} }
+func (m *MsgBindPQKeysResponse) String() string { return proto.CompactTextString(m) }
+func (*MsgBindPQKeysResponse) ProtoMessage()    {}
+func (*MsgBindPQKeysResponse) Descriptor() ([]byte, []int) {
+	return fileDescriptor_304d64f1b1d4cb86, []int{19}
+}
+func (m *MsgBindPQKeysResponse) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgBindPQKeysResponse) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgBindPQKeysResponse.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgBindPQKeysResponse) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgBindPQKeysResponse.Merge(m, src)
+}
+func (m *MsgBindPQKeysResponse) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgBindPQKeysResponse) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgBindPQKeysResponse.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgBindPQKeysResponse proto.InternalMessageInfo
+
+func (m *MsgBindPQKeysResponse) GetAlreadyBound() bool {
+	if m != nil {
+		return m.AlreadyBound
+	}
+	return false
+}
+
+// MsgClearPQBinding removes the binding of one address. Governance only.
+//
+// The owner cannot do this, deliberately. A key that can clear its own binding
+// can be used to clear it and bind attacker-chosen post-quantum keys in its
+// place, which would turn the binding from a defence into the way in. Clearing
+// is for the account whose post-quantum keys are lost or compromised, and it
+// takes a governance decision made with the owner's evidence.
+type MsgClearPQBinding struct {
+	// authority is the governance module account. Any other signer is refused.
+	Authority string `protobuf:"bytes,1,opt,name=authority,proto3" json:"authority,omitempty"`
+	// address is the account whose binding is removed.
+	Address string `protobuf:"bytes,2,opt,name=address,proto3" json:"address,omitempty"`
+	// reason is recorded in the pq_binding_cleared event. At most 512 bytes.
+	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+}
+
+func (m *MsgClearPQBinding) Reset()         { *m = MsgClearPQBinding{} }
+func (m *MsgClearPQBinding) String() string { return proto.CompactTextString(m) }
+func (*MsgClearPQBinding) ProtoMessage()    {}
+func (*MsgClearPQBinding) Descriptor() ([]byte, []int) {
+	return fileDescriptor_304d64f1b1d4cb86, []int{20}
+}
+func (m *MsgClearPQBinding) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgClearPQBinding) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgClearPQBinding.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgClearPQBinding) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgClearPQBinding.Merge(m, src)
+}
+func (m *MsgClearPQBinding) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgClearPQBinding) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgClearPQBinding.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgClearPQBinding proto.InternalMessageInfo
+
+func (m *MsgClearPQBinding) GetAuthority() string {
+	if m != nil {
+		return m.Authority
+	}
+	return ""
+}
+
+func (m *MsgClearPQBinding) GetAddress() string {
+	if m != nil {
+		return m.Address
+	}
+	return ""
+}
+
+func (m *MsgClearPQBinding) GetReason() string {
+	if m != nil {
+		return m.Reason
+	}
+	return ""
+}
+
+// MsgClearPQBindingResponse is empty.
+type MsgClearPQBindingResponse struct {
+}
+
+func (m *MsgClearPQBindingResponse) Reset()         { *m = MsgClearPQBindingResponse{} }
+func (m *MsgClearPQBindingResponse) String() string { return proto.CompactTextString(m) }
+func (*MsgClearPQBindingResponse) ProtoMessage()    {}
+func (*MsgClearPQBindingResponse) Descriptor() ([]byte, []int) {
+	return fileDescriptor_304d64f1b1d4cb86, []int{21}
+}
+func (m *MsgClearPQBindingResponse) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgClearPQBindingResponse) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgClearPQBindingResponse.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgClearPQBindingResponse) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgClearPQBindingResponse.Merge(m, src)
+}
+func (m *MsgClearPQBindingResponse) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgClearPQBindingResponse) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgClearPQBindingResponse.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgClearPQBindingResponse proto.InternalMessageInfo
+
 // MsgUpdateParams sets the module parameters. Governance only.
 //
 // It used to be the only way a foundation administrator was appointed or
@@ -1265,7 +1520,7 @@ func (m *MsgUpdateParams) Reset()         { *m = MsgUpdateParams{} }
 func (m *MsgUpdateParams) String() string { return proto.CompactTextString(m) }
 func (*MsgUpdateParams) ProtoMessage()    {}
 func (*MsgUpdateParams) Descriptor() ([]byte, []int) {
-	return fileDescriptor_304d64f1b1d4cb86, []int{18}
+	return fileDescriptor_304d64f1b1d4cb86, []int{22}
 }
 func (m *MsgUpdateParams) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -1316,7 +1571,7 @@ func (m *MsgUpdateParamsResponse) Reset()         { *m = MsgUpdateParamsResponse
 func (m *MsgUpdateParamsResponse) String() string { return proto.CompactTextString(m) }
 func (*MsgUpdateParamsResponse) ProtoMessage()    {}
 func (*MsgUpdateParamsResponse) Descriptor() ([]byte, []int) {
-	return fileDescriptor_304d64f1b1d4cb86, []int{19}
+	return fileDescriptor_304d64f1b1d4cb86, []int{23}
 }
 func (m *MsgUpdateParamsResponse) XXX_Unmarshal(b []byte) error {
 	return m.Unmarshal(b)
@@ -1364,6 +1619,10 @@ func init() {
 	proto.RegisterType((*MsgGrantRoleResponse)(nil), "blockchain.alias.v1.MsgGrantRoleResponse")
 	proto.RegisterType((*MsgRevokeRole)(nil), "blockchain.alias.v1.MsgRevokeRole")
 	proto.RegisterType((*MsgRevokeRoleResponse)(nil), "blockchain.alias.v1.MsgRevokeRoleResponse")
+	proto.RegisterType((*MsgBindPQKeys)(nil), "blockchain.alias.v1.MsgBindPQKeys")
+	proto.RegisterType((*MsgBindPQKeysResponse)(nil), "blockchain.alias.v1.MsgBindPQKeysResponse")
+	proto.RegisterType((*MsgClearPQBinding)(nil), "blockchain.alias.v1.MsgClearPQBinding")
+	proto.RegisterType((*MsgClearPQBindingResponse)(nil), "blockchain.alias.v1.MsgClearPQBindingResponse")
 	proto.RegisterType((*MsgUpdateParams)(nil), "blockchain.alias.v1.MsgUpdateParams")
 	proto.RegisterType((*MsgUpdateParamsResponse)(nil), "blockchain.alias.v1.MsgUpdateParamsResponse")
 }
@@ -1371,72 +1630,87 @@ func init() {
 func init() { proto.RegisterFile("blockchain/alias/v1/tx.proto", fileDescriptor_304d64f1b1d4cb86) }
 
 var fileDescriptor_304d64f1b1d4cb86 = []byte{
-	// 1038 bytes of a gzipped FileDescriptorProto
-	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xd4, 0x57, 0x4f, 0x6f, 0x1b, 0xc5,
-	0x1b, 0xce, 0x3a, 0x69, 0x5a, 0xbf, 0x49, 0x9c, 0x74, 0x9b, 0x5f, 0xe3, 0x6c, 0x7f, 0x71, 0xdc,
-	0x2d, 0x05, 0x63, 0x88, 0xdd, 0xba, 0x05, 0x14, 0x1f, 0x90, 0x9c, 0x03, 0x45, 0xa0, 0x88, 0x6a,
-	0x23, 0x90, 0x40, 0x48, 0xd6, 0xc6, 0x9e, 0xae, 0x87, 0xd8, 0x3b, 0xcb, 0xcc, 0x38, 0xd8, 0x12,
-	0x07, 0xe0, 0xc8, 0x89, 0x23, 0x07, 0x3e, 0x00, 0xc7, 0x1c, 0xf8, 0x00, 0x1c, 0x73, 0xa3, 0x70,
-	0x40, 0x9c, 0x50, 0x95, 0x1c, 0xf2, 0x35, 0xd0, 0xce, 0xfe, 0xf1, 0xec, 0x7a, 0xd7, 0x36, 0xee,
-	0x89, 0x4b, 0xe4, 0x79, 0xe7, 0x99, 0xf7, 0x7d, 0x9e, 0x67, 0x67, 0xe6, 0x9d, 0xc0, 0xff, 0x8f,
-	0xbb, 0xa4, 0x75, 0xd2, 0xea, 0x98, 0xd8, 0xae, 0x9a, 0x5d, 0x6c, 0xb2, 0xea, 0xe9, 0xc3, 0x2a,
-	0x1f, 0x54, 0x1c, 0x4a, 0x38, 0x51, 0x6f, 0x8d, 0x66, 0x2b, 0x62, 0xb6, 0x72, 0xfa, 0x50, 0xbb,
-	0x69, 0xf6, 0xb0, 0x4d, 0xaa, 0xe2, 0xaf, 0x87, 0xd3, 0x8a, 0x49, 0x59, 0x1c, 0x93, 0x9a, 0x3d,
-	0xe6, 0x23, 0x0a, 0x49, 0x08, 0x4a, 0xba, 0xc8, 0x9f, 0xdf, 0x6a, 0x11, 0xd6, 0x23, 0xac, 0xda,
-	0x63, 0x96, 0x3b, 0xd3, 0x63, 0x96, 0x3f, 0xb1, 0xed, 0x4d, 0x34, 0xc5, 0xa8, 0xea, 0x0d, 0xfc,
-	0xa9, 0x4d, 0x8b, 0x58, 0xc4, 0x8b, 0xbb, 0xbf, 0xbc, 0xa8, 0xfe, 0x35, 0x6c, 0x1c, 0x32, 0xcb,
-	0x40, 0x16, 0x66, 0x1c, 0xd1, 0x86, 0x5b, 0x4b, 0xad, 0xc1, 0x75, 0xb3, 0xd5, 0x22, 0x7d, 0x9b,
-	0xe7, 0x95, 0xa2, 0x52, 0xca, 0x1e, 0xe4, 0xff, 0xf8, 0x65, 0x6f, 0xd3, 0x4f, 0xd6, 0x68, 0xb7,
-	0x29, 0x62, 0xec, 0x88, 0x53, 0x6c, 0x5b, 0x46, 0x00, 0xac, 0x3f, 0xfe, 0xee, 0xea, 0xac, 0x1c,
-	0x8c, 0xbe, 0xbf, 0x3a, 0x2b, 0xdf, 0x93, 0x24, 0x0c, 0x7c, 0x11, 0xf1, 0x4a, 0x7a, 0x19, 0xf2,
-	0xf1, 0x98, 0x81, 0x98, 0x43, 0x6c, 0x86, 0xd4, 0x1c, 0x64, 0x70, 0xdb, 0x23, 0x60, 0x64, 0x70,
-	0x5b, 0x1f, 0x40, 0xce, 0xc5, 0x12, 0x6e, 0x72, 0x34, 0x3f, 0xcf, 0x5a, 0x9c, 0xe7, 0xdd, 0x14,
-	0x9e, 0xa3, 0x3a, 0xfa, 0x01, 0xdc, 0x8e, 0x46, 0x42, 0x8e, 0x79, 0xb8, 0x4e, 0x11, 0xc7, 0x14,
-	0x05, 0x44, 0x83, 0xa1, 0xcf, 0x3e, 0x13, 0xb2, 0xff, 0x5d, 0x01, 0xf5, 0x90, 0x59, 0x47, 0x88,
-	0x7f, 0xd0, 0xa7, 0x98, 0xb5, 0x71, 0x8b, 0x63, 0x62, 0xab, 0x8f, 0xe1, 0x06, 0x45, 0x2d, 0x42,
-	0xdb, 0x88, 0x4e, 0xd5, 0x10, 0x22, 0x65, 0xe1, 0x99, 0x19, 0x85, 0xbb, 0x54, 0xc5, 0x0f, 0x3a,
-	0xcc, 0x2f, 0x7a, 0x54, 0xfd, 0x61, 0xfd, 0x1d, 0xd7, 0x92, 0x30, 0xb9, 0xeb, 0xc9, 0xfd, 0x64,
-	0x4f, 0x62, 0xe4, 0xf5, 0xf7, 0x40, 0x1b, 0x8f, 0xce, 0xe1, 0xcd, 0x6f, 0x0a, 0xfc, 0x4f, 0xda,
-	0x06, 0x9f, 0x60, 0xf4, 0x15, 0xb6, 0xad, 0x0f, 0xd1, 0x70, 0x9e, 0x2f, 0xac, 0xee, 0x00, 0x38,
-	0xfd, 0xe3, 0x2e, 0x6e, 0x35, 0x4f, 0xd0, 0x50, 0x54, 0x59, 0x35, 0xb2, 0x5e, 0xc4, 0x4d, 0x59,
-	0x82, 0x8d, 0x81, 0x9b, 0xbe, 0x29, 0x81, 0x16, 0x05, 0x28, 0x27, 0xe2, 0x4f, 0x03, 0x64, 0x7d,
-	0x3f, 0xbe, 0x55, 0x4a, 0x93, 0xb7, 0xf4, 0x88, 0xb7, 0xbe, 0x0f, 0x3b, 0x89, 0x13, 0xb2, 0x39,
-	0xa7, 0x88, 0x32, 0x4c, 0x6c, 0x21, 0x6c, 0xc9, 0x08, 0x86, 0xfa, 0x4f, 0x0a, 0xdc, 0x12, 0x6b,
-	0x4f, 0xc9, 0x09, 0x7a, 0x49, 0x2b, 0xa4, 0x2a, 0x99, 0x48, 0x15, 0xef, 0x9b, 0xcb, 0xda, 0x5e,
-	0x4d, 0xd3, 0x16, 0xa5, 0xa1, 0xef, 0xc0, 0x9d, 0x84, 0x70, 0xa0, 0x4b, 0xff, 0xd3, 0x63, 0xdf,
-	0x70, 0x1c, 0x82, 0x6d, 0x6e, 0x20, 0xab, 0xdf, 0x35, 0x39, 0xa1, 0xea, 0xdb, 0x90, 0x35, 0xfb,
-	0xbc, 0x43, 0x28, 0xe6, 0xc3, 0xa9, 0xfc, 0x47, 0x50, 0x79, 0xd7, 0x66, 0x22, 0xbb, 0x56, 0xf8,
-	0xe1, 0xad, 0xf2, 0xf6, 0xf3, 0x44, 0x3f, 0xbc, 0xa1, 0xf7, 0x45, 0x47, 0xd9, 0x27, 0xe8, 0x8e,
-	0x0b, 0xf0, 0x75, 0xc7, 0xc3, 0xa1, 0xee, 0x17, 0x0a, 0xac, 0x1f, 0x32, 0xeb, 0x09, 0x35, 0x6d,
-	0xde, 0xe8, 0xb7, 0xf1, 0xcb, 0x68, 0x96, 0x94, 0x65, 0x66, 0x54, 0xa6, 0x96, 0xe1, 0x26, 0x1a,
-	0x38, 0x98, 0x22, 0xd6, 0x34, 0x79, 0xb3, 0x83, 0xb0, 0xd5, 0xe1, 0xc2, 0x97, 0x45, 0x63, 0xdd,
-	0x9f, 0x68, 0xf0, 0xf7, 0x45, 0xb8, 0xfe, 0xd6, 0xb8, 0x0b, 0x7a, 0xb2, 0x0b, 0xb2, 0x1c, 0x7d,
-	0x1b, 0xb6, 0x62, 0xa1, 0x50, 0xfd, 0x79, 0x06, 0x56, 0x83, 0x39, 0x83, 0x74, 0xd1, 0xdc, 0xd2,
-	0x1f, 0xc0, 0x72, 0x87, 0x74, 0xdd, 0xcb, 0x70, 0x9a, 0x72, 0x1f, 0xa7, 0xee, 0xc1, 0x92, 0xdb,
-	0x17, 0x85, 0xd6, 0x5c, 0x6d, 0xbb, 0x92, 0xd0, 0x82, 0x2b, 0x2e, 0x25, 0x43, 0xc0, 0x54, 0x1d,
-	0x56, 0xbf, 0x90, 0x2e, 0xab, 0xfc, 0x92, 0xd8, 0x54, 0x91, 0x98, 0xfa, 0x04, 0x72, 0x14, 0x7d,
-	0xd9, 0x77, 0xaf, 0xaa, 0x26, 0xeb, 0x98, 0x0e, 0xca, 0x5f, 0x2b, 0x2a, 0xa5, 0x95, 0x5a, 0x31,
-	0x31, 0xf9, 0x47, 0xcf, 0x9e, 0xe1, 0x16, 0x3a, 0x72, 0x71, 0xc6, 0x5a, 0xb0, 0x4e, 0x0c, 0xbd,
-	0x5e, 0x13, 0x35, 0x7a, 0x77, 0x82, 0xd1, 0x2e, 0x4d, 0xfd, 0x36, 0x6c, 0xca, 0xe3, 0xd0, 0xe2,
-	0x6f, 0x33, 0xb0, 0x16, 0x1e, 0xbc, 0xff, 0xbc, 0xc7, 0xf5, 0x47, 0xe3, 0xd6, 0x14, 0x27, 0xdd,
-	0x40, 0xc2, 0x9b, 0x2d, 0xbf, 0x4d, 0x04, 0x81, 0xd0, 0x9c, 0x5f, 0xbd, 0xd3, 0xf7, 0xb1, 0xd3,
-	0x36, 0x39, 0x7a, 0x2a, 0x1e, 0x52, 0x73, 0xdb, 0xf3, 0x2e, 0x2c, 0x7b, 0x4f, 0x31, 0x61, 0xcf,
-	0x4a, 0xed, 0x4e, 0xa2, 0x5c, 0xaf, 0xc8, 0x41, 0xf6, 0xfc, 0xef, 0xdd, 0x85, 0x9f, 0xaf, 0xce,
-	0xca, 0x8a, 0xe1, 0xaf, 0xfa, 0x17, 0xa7, 0x4b, 0xa6, 0xeb, 0x9f, 0x2e, 0x39, 0x14, 0xa8, 0xab,
-	0xfd, 0x78, 0x03, 0x16, 0x0f, 0x99, 0xa5, 0x22, 0x58, 0x8b, 0xbe, 0xd3, 0xee, 0x27, 0x52, 0x8b,
-	0x3f, 0xa8, 0xb4, 0xbd, 0x99, 0x60, 0x61, 0x6b, 0x6a, 0xc2, 0x8a, 0xfc, 0xc8, 0xba, 0x97, 0xba,
-	0x7a, 0x04, 0xd2, 0xde, 0x98, 0x01, 0x14, 0x16, 0x38, 0x81, 0xf5, 0xf8, 0x33, 0xe8, 0xb5, 0xb4,
-	0xf5, 0x31, 0xa0, 0x56, 0x9d, 0x11, 0x18, 0x16, 0xe3, 0xa0, 0x26, 0xbc, 0x2b, 0xca, 0xd3, 0x2c,
-	0x19, 0x61, 0xb5, 0xda, 0xec, 0xd8, 0xb0, 0xaa, 0x0d, 0x1b, 0x63, 0x0d, 0xbc, 0x94, 0x9e, 0x27,
-	0x8a, 0xd4, 0x1e, 0xcc, 0x8a, 0x94, 0xeb, 0x8d, 0xb5, 0xdc, 0xd4, 0x7a, 0x71, 0x64, 0x7a, 0xbd,
-	0xb4, 0x76, 0xa7, 0x1e, 0xc3, 0x6a, 0xa4, 0xd5, 0xbd, 0x92, 0x96, 0x41, 0x46, 0x69, 0x6f, 0xce,
-	0x82, 0x0a, 0x6b, 0x7c, 0x0a, 0xd9, 0x51, 0x43, 0xb9, 0x3b, 0x71, 0xa9, 0x0b, 0xd1, 0x5e, 0x9f,
-	0x0a, 0x09, 0x53, 0x7f, 0x0e, 0x20, 0x5d, 0xa4, 0xfa, 0x64, 0xbb, 0x45, 0xf2, 0xf2, 0x74, 0x8c,
-	0x6c, 0x4e, 0xe4, 0x26, 0x4a, 0x35, 0x47, 0x46, 0xa5, 0x9b, 0x93, 0x74, 0x27, 0x68, 0xd7, 0xbe,
-	0x71, 0x2f, 0x9d, 0x83, 0xfd, 0xf3, 0x8b, 0x82, 0xf2, 0xfc, 0xa2, 0xa0, 0xbc, 0xb8, 0x28, 0x28,
-	0x3f, 0x5c, 0x16, 0x16, 0x9e, 0x5f, 0x16, 0x16, 0xfe, 0xba, 0x2c, 0x2c, 0x7c, 0xb6, 0x3b, 0x34,
-	0x7b, 0x66, 0x17, 0x55, 0x13, 0xae, 0x1e, 0x3e, 0x74, 0x10, 0x3b, 0x5e, 0x16, 0xff, 0xff, 0x3d,
-	0xfa, 0x27, 0x00, 0x00, 0xff, 0xff, 0x86, 0xd7, 0x4f, 0x18, 0xd3, 0x0e, 0x00, 0x00,
+	// 1265 bytes of a gzipped FileDescriptorProto
+	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xd4, 0x58, 0x4f, 0x4f, 0x1b, 0xc7,
+	0x1b, 0x66, 0x0d, 0x21, 0xf1, 0x1b, 0x70, 0x60, 0xc3, 0x8f, 0x98, 0xe5, 0x87, 0x21, 0x4b, 0x92,
+	0x52, 0x27, 0xd8, 0xe0, 0x04, 0x2a, 0xac, 0xaa, 0x12, 0xae, 0x54, 0xa2, 0x46, 0xa8, 0x64, 0x51,
+	0x2b, 0xb5, 0xaa, 0x64, 0x2d, 0xf6, 0x64, 0x3d, 0xc5, 0xde, 0x71, 0x67, 0xd6, 0x14, 0x4b, 0x3d,
+	0xb4, 0x3d, 0xb6, 0x97, 0x7e, 0x80, 0x7e, 0x80, 0x1e, 0x39, 0xf4, 0x03, 0xf4, 0xc8, 0xad, 0xb4,
+	0x87, 0xaa, 0xa7, 0x08, 0xc1, 0x81, 0xaf, 0x51, 0xed, 0xec, 0xbf, 0xd9, 0xf5, 0xae, 0xed, 0x12,
+	0xa9, 0x52, 0x2f, 0x11, 0xf3, 0xce, 0x33, 0xef, 0xfb, 0x3c, 0xcf, 0x8c, 0xe7, 0x9d, 0x0d, 0xfc,
+	0xff, 0xa0, 0x49, 0x6a, 0x87, 0xb5, 0x86, 0x8e, 0xcd, 0xa2, 0xde, 0xc4, 0x3a, 0x2b, 0x1e, 0xad,
+	0x17, 0xad, 0xe3, 0x42, 0x9b, 0x12, 0x8b, 0xc8, 0x77, 0x83, 0xd9, 0x02, 0x9f, 0x2d, 0x1c, 0xad,
+	0x2b, 0xd3, 0x7a, 0x0b, 0x9b, 0xa4, 0xc8, 0xff, 0x75, 0x70, 0xca, 0x52, 0x5c, 0x96, 0xb6, 0x4e,
+	0xf5, 0x16, 0x73, 0x11, 0xb9, 0x38, 0x04, 0x25, 0x4d, 0xe4, 0xce, 0xdf, 0xab, 0x11, 0xd6, 0x22,
+	0xac, 0xd8, 0x62, 0x86, 0x3d, 0xd3, 0x62, 0x86, 0x3b, 0x31, 0xe7, 0x4c, 0x54, 0xf9, 0xa8, 0xe8,
+	0x0c, 0xdc, 0xa9, 0x19, 0x83, 0x18, 0xc4, 0x89, 0xdb, 0x7f, 0x39, 0x51, 0xf5, 0x6b, 0x98, 0xda,
+	0x65, 0x86, 0x86, 0x0c, 0xcc, 0x2c, 0x44, 0xb7, 0xed, 0x5a, 0x72, 0x09, 0x6e, 0xea, 0xb5, 0x1a,
+	0xe9, 0x98, 0x56, 0x56, 0x5a, 0x92, 0x56, 0xd2, 0x95, 0xec, 0x1f, 0xbf, 0xac, 0xce, 0xb8, 0xc9,
+	0xb6, 0xeb, 0x75, 0x8a, 0x18, 0xdb, 0xb7, 0x28, 0x36, 0x0d, 0xcd, 0x03, 0x96, 0x9f, 0x7d, 0x77,
+	0x75, 0x92, 0xf7, 0x46, 0xdf, 0x5f, 0x9d, 0xe4, 0x97, 0x05, 0x09, 0xc7, 0xae, 0x88, 0x68, 0x25,
+	0x35, 0x0f, 0xd9, 0x68, 0x4c, 0x43, 0xac, 0x4d, 0x4c, 0x86, 0xe4, 0x0c, 0xa4, 0x70, 0xdd, 0x21,
+	0xa0, 0xa5, 0x70, 0x5d, 0x3d, 0x86, 0x8c, 0x8d, 0x25, 0x96, 0x6e, 0xa1, 0xeb, 0xf3, 0x2c, 0x45,
+	0x79, 0xde, 0x4f, 0xe0, 0x19, 0xd4, 0x51, 0x2b, 0x30, 0x1b, 0x8e, 0xf8, 0x1c, 0xb3, 0x70, 0x93,
+	0x22, 0x0b, 0x53, 0xe4, 0x11, 0xf5, 0x86, 0x2e, 0xfb, 0x94, 0xcf, 0xfe, 0x77, 0x09, 0xe4, 0x5d,
+	0x66, 0xec, 0x23, 0xeb, 0xc3, 0x0e, 0xc5, 0xac, 0x8e, 0x6b, 0x16, 0x26, 0xa6, 0xfc, 0x0c, 0x6e,
+	0x51, 0x54, 0x23, 0xb4, 0x8e, 0xe8, 0x40, 0x0d, 0x3e, 0x52, 0x14, 0x9e, 0x1a, 0x52, 0xb8, 0x4d,
+	0x95, 0xff, 0x41, 0xbb, 0xd9, 0x51, 0x87, 0xaa, 0x3b, 0x2c, 0xbf, 0x63, 0x5b, 0xe2, 0x27, 0xb7,
+	0x3d, 0x79, 0x18, 0xef, 0x49, 0x84, 0xbc, 0xfa, 0x01, 0x28, 0xbd, 0xd1, 0x6b, 0x78, 0xf3, 0x9b,
+	0x04, 0xff, 0x13, 0x8e, 0xc1, 0x27, 0x18, 0x7d, 0x85, 0x4d, 0xe3, 0x05, 0xea, 0x5e, 0x67, 0x87,
+	0xe5, 0x05, 0x80, 0x76, 0xe7, 0xa0, 0x89, 0x6b, 0xd5, 0x43, 0xd4, 0xe5, 0x55, 0x26, 0xb4, 0xb4,
+	0x13, 0xb1, 0x53, 0xae, 0xc0, 0xd4, 0xb1, 0x9d, 0xbe, 0x2a, 0x80, 0x46, 0x39, 0x28, 0xc3, 0xe3,
+	0x7b, 0x1e, 0xb2, 0xbc, 0x15, 0x3d, 0x2a, 0x2b, 0xfd, 0x8f, 0x74, 0xc0, 0x5b, 0xdd, 0x82, 0x85,
+	0xd8, 0x09, 0xd1, 0x9c, 0x23, 0x44, 0x19, 0x26, 0x26, 0x17, 0x36, 0xa6, 0x79, 0x43, 0xf5, 0x27,
+	0x09, 0xee, 0xf2, 0xb5, 0x47, 0xe4, 0x10, 0xbd, 0xa1, 0x15, 0x42, 0x95, 0x54, 0xa8, 0x8a, 0xb3,
+	0xe7, 0xa2, 0xb6, 0x47, 0x49, 0xda, 0xc2, 0x34, 0xd4, 0x05, 0x98, 0x8f, 0x09, 0x7b, 0xba, 0xd4,
+	0x3f, 0x1d, 0xf6, 0xdb, 0xed, 0x36, 0xc1, 0xa6, 0xa5, 0x21, 0xa3, 0xd3, 0xd4, 0x2d, 0x42, 0xe5,
+	0x4d, 0x48, 0xeb, 0x1d, 0xab, 0x41, 0x28, 0xb6, 0xba, 0x03, 0xf9, 0x07, 0x50, 0xf1, 0xd4, 0xa6,
+	0x42, 0xa7, 0x96, 0xfb, 0xe1, 0xac, 0x72, 0xce, 0x73, 0x5f, 0x3f, 0x9c, 0xa1, 0xb3, 0xa3, 0x41,
+	0xf6, 0x3e, 0xba, 0xa3, 0x02, 0x5c, 0xdd, 0xd1, 0xb0, 0xaf, 0xfb, 0x5c, 0x82, 0x3b, 0xbb, 0xcc,
+	0xd8, 0xa1, 0xba, 0x69, 0x6d, 0x77, 0xea, 0xf8, 0x4d, 0x34, 0x0b, 0xca, 0x52, 0x43, 0x2a, 0x93,
+	0xf3, 0x30, 0x8d, 0x8e, 0xdb, 0x98, 0x22, 0x56, 0xd5, 0xad, 0x6a, 0x03, 0x61, 0xa3, 0x61, 0x71,
+	0x5f, 0x46, 0xb5, 0x3b, 0xee, 0xc4, 0xb6, 0xf5, 0x9c, 0x87, 0xcb, 0x1b, 0xbd, 0x2e, 0xa8, 0xf1,
+	0x2e, 0x88, 0x72, 0xd4, 0x39, 0xb8, 0x17, 0x09, 0xf9, 0xea, 0x4f, 0x53, 0x30, 0xe1, 0xcd, 0x69,
+	0xa4, 0x89, 0xae, 0x2d, 0x7d, 0x0d, 0xc6, 0x1b, 0xa4, 0x69, 0x5f, 0x86, 0x83, 0x94, 0xbb, 0x38,
+	0x79, 0x15, 0xc6, 0xec, 0xbe, 0xc8, 0xb5, 0x66, 0x4a, 0x73, 0x85, 0x98, 0x16, 0x5c, 0xb0, 0x29,
+	0x69, 0x1c, 0x26, 0xab, 0x30, 0xf1, 0x85, 0x70, 0x59, 0x65, 0xc7, 0xf8, 0xa1, 0x0a, 0xc5, 0xe4,
+	0x1d, 0xc8, 0x50, 0xf4, 0x65, 0xc7, 0xbe, 0xaa, 0xaa, 0xac, 0xa1, 0xb7, 0x51, 0xf6, 0xc6, 0x92,
+	0xb4, 0x72, 0xbb, 0xb4, 0x14, 0x9b, 0xfc, 0xa3, 0x57, 0xaf, 0x70, 0x0d, 0xed, 0xdb, 0x38, 0x6d,
+	0xd2, 0x5b, 0xc7, 0x87, 0x4e, 0xaf, 0x09, 0x1b, 0xbd, 0xd8, 0xc7, 0x68, 0x9b, 0xa6, 0x3a, 0x0b,
+	0x33, 0xe2, 0xd8, 0xb7, 0xf8, 0xdb, 0x14, 0x4c, 0xfa, 0x3f, 0xbc, 0xff, 0xbc, 0xc7, 0xe5, 0xa7,
+	0xbd, 0xd6, 0x2c, 0xf5, 0xbb, 0x81, 0xb8, 0x37, 0xf7, 0xdc, 0x36, 0xe1, 0x05, 0x7c, 0x73, 0x7e,
+	0x18, 0xe5, 0xe6, 0x54, 0xb0, 0x59, 0xdf, 0x7b, 0xf9, 0x02, 0x75, 0x99, 0x2d, 0x92, 0x61, 0xc3,
+	0x1c, 0xa2, 0xab, 0xba, 0x38, 0xf9, 0x39, 0xcc, 0x30, 0x54, 0x6b, 0x97, 0x36, 0x36, 0x0f, 0xd7,
+	0xab, 0xd1, 0x06, 0x52, 0x99, 0xbd, 0x78, 0xbd, 0x28, 0xef, 0x7b, 0xf3, 0x7e, 0x8f, 0xd0, 0x64,
+	0xd6, 0x13, 0x1b, 0xbe, 0xc3, 0xc8, 0x4f, 0x40, 0x6e, 0x35, 0xeb, 0x4c, 0xdf, 0xdc, 0x10, 0xb1,
+	0x63, 0x1c, 0x3b, 0xe5, 0xce, 0x04, 0xe8, 0x1d, 0xb8, 0x1b, 0x30, 0xb4, 0x59, 0xeb, 0x56, 0x87,
+	0x3a, 0x87, 0x33, 0x4a, 0x70, 0xdf, 0x9b, 0x15, 0x08, 0xfa, 0x31, 0xf9, 0x31, 0x4c, 0x7b, 0x65,
+	0x83, 0x34, 0xe3, 0xa1, 0xaa, 0x3e, 0xb8, 0xbc, 0x66, 0xef, 0x94, 0x6b, 0x52, 0x9f, 0x6d, 0x0a,
+	0xbc, 0x57, 0xdf, 0xe5, 0xdb, 0x14, 0x04, 0xfc, 0xa6, 0xb7, 0x0c, 0x93, 0x7a, 0x93, 0x22, 0xbd,
+	0xde, 0xad, 0x1e, 0x90, 0x8e, 0xe9, 0xbc, 0x0b, 0x6e, 0x69, 0x13, 0x6e, 0xb0, 0x62, 0xc7, 0xd4,
+	0x33, 0x09, 0xa6, 0x77, 0x99, 0xf1, 0x7e, 0x13, 0xe9, 0x74, 0xef, 0xa5, 0x9d, 0x05, 0x9b, 0xc6,
+	0xbf, 0x7a, 0x97, 0xce, 0xc2, 0x38, 0x45, 0x3a, 0x23, 0xa6, 0xfb, 0x50, 0x72, 0x47, 0x4e, 0xcf,
+	0x0c, 0x9f, 0xd9, 0x07, 0xf1, 0x66, 0x84, 0xc9, 0xab, 0xf3, 0x30, 0xd7, 0x13, 0xf4, 0xcf, 0xee,
+	0xaf, 0x4e, 0xe7, 0xf8, 0xb8, 0x5d, 0xd7, 0x2d, 0xb4, 0xc7, 0x3f, 0x02, 0xae, 0xad, 0xf6, 0x3d,
+	0x18, 0x77, 0x3e, 0x23, 0xb8, 0xd8, 0xdb, 0xa5, 0xf9, 0xd8, 0x9f, 0xaa, 0x53, 0xa4, 0x92, 0x3e,
+	0x7d, 0xbd, 0x38, 0xf2, 0xf3, 0xd5, 0x49, 0x5e, 0xd2, 0xdc, 0x55, 0xff, 0xa0, 0x33, 0x88, 0x74,
+	0xdd, 0xce, 0x20, 0x86, 0x3c, 0x75, 0xa5, 0xf3, 0x34, 0x8c, 0xee, 0x32, 0x43, 0x46, 0x30, 0x19,
+	0xfe, 0xc6, 0x78, 0x18, 0x4b, 0x2d, 0xfa, 0x31, 0xa0, 0xac, 0x0e, 0x05, 0xf3, 0x4f, 0x58, 0x15,
+	0x6e, 0x8b, 0x1f, 0x08, 0xcb, 0x89, 0xab, 0x03, 0x90, 0xf2, 0x78, 0x08, 0x90, 0x5f, 0xe0, 0x10,
+	0xee, 0x44, 0x9f, 0xf0, 0x6f, 0x25, 0xad, 0x8f, 0x00, 0x95, 0xe2, 0x90, 0x40, 0xbf, 0x98, 0x05,
+	0x72, 0xcc, 0x9b, 0x38, 0x3f, 0xc8, 0x92, 0x00, 0xab, 0x94, 0x86, 0xc7, 0xfa, 0x55, 0x4d, 0x98,
+	0xea, 0x79, 0x7c, 0xae, 0x24, 0xe7, 0x09, 0x23, 0x95, 0xb5, 0x61, 0x91, 0x62, 0xbd, 0x9e, 0xe7,
+	0x62, 0x62, 0xbd, 0x28, 0x32, 0xb9, 0x5e, 0xd2, 0x53, 0x4d, 0x3e, 0x80, 0x89, 0xd0, 0x33, 0xed,
+	0x41, 0x52, 0x06, 0x11, 0xa5, 0x3c, 0x19, 0x06, 0xe5, 0xd7, 0xf8, 0x14, 0xd2, 0xc1, 0x63, 0xe8,
+	0x7e, 0xdf, 0xa5, 0x36, 0x44, 0x79, 0x7b, 0x20, 0xc4, 0x4f, 0xfd, 0x39, 0x80, 0xf0, 0x08, 0x50,
+	0xfb, 0xdb, 0xcd, 0x93, 0xe7, 0x07, 0x63, 0xc4, 0xec, 0x42, 0x17, 0x4d, 0xcc, 0x1e, 0x60, 0x92,
+	0xb3, 0xc7, 0x34, 0x80, 0x06, 0x64, 0x22, 0xf7, 0xfa, 0xa3, 0xa4, 0xd5, 0x61, 0x9c, 0x52, 0x18,
+	0x0e, 0x27, 0x6e, 0x72, 0xe8, 0x46, 0x4d, 0xdc, 0x64, 0x11, 0x95, 0xbc, 0xc9, 0x71, 0x77, 0x9b,
+	0x72, 0xe3, 0x1b, 0xfb, 0xf2, 0xac, 0x6c, 0x9d, 0x5e, 0xe4, 0xa4, 0xb3, 0x8b, 0x9c, 0x74, 0x7e,
+	0x91, 0x93, 0x7e, 0xbc, 0xcc, 0x8d, 0x9c, 0x5d, 0xe6, 0x46, 0xfe, 0xba, 0xcc, 0x8d, 0x7c, 0xb6,
+	0xd8, 0xd5, 0x5b, 0x7a, 0x13, 0x15, 0x63, 0xae, 0x50, 0xab, 0xdb, 0x46, 0xec, 0x60, 0x9c, 0xff,
+	0x1f, 0xcc, 0xd3, 0xbf, 0x03, 0x00, 0x00, 0xff, 0xff, 0xf8, 0xff, 0xd1, 0xeb, 0x57, 0x12, 0x00,
+	0x00,
 }
 
 // Reference imports to suppress errors if they are not otherwise used.
@@ -1470,6 +1744,15 @@ type MsgClient interface {
 	GrantRole(ctx context.Context, in *MsgGrantRole, opts ...grpc.CallOption) (*MsgGrantRoleResponse, error)
 	// RevokeRole removes one such grant. The same signers as GrantRole.
 	RevokeRole(ctx context.Context, in *MsgRevokeRole, opts ...grpc.CallOption) (*MsgRevokeRoleResponse, error)
+	// BindPQKeys records the sender's post-quantum keys against their address.
+	//
+	// First write wins: an address that already has a binding is refused unless
+	// the keys are identical, in which case the message succeeds and says so, so
+	// a client that lost the response can safely send it again. Replacing a
+	// binding is governance's act (MsgClearPQBinding), never the owner's.
+	BindPQKeys(ctx context.Context, in *MsgBindPQKeys, opts ...grpc.CallOption) (*MsgBindPQKeysResponse, error)
+	// ClearPQBinding removes an account's binding. Governance only.
+	ClearPQBinding(ctx context.Context, in *MsgClearPQBinding, opts ...grpc.CallOption) (*MsgClearPQBindingResponse, error)
 	// UpdateParams sets the module parameters. Governance only, and since the
 	// administrator list moved to the role registry it sets exactly one.
 	UpdateParams(ctx context.Context, in *MsgUpdateParams, opts ...grpc.CallOption) (*MsgUpdateParamsResponse, error)
@@ -1564,6 +1847,24 @@ func (c *msgClient) RevokeRole(ctx context.Context, in *MsgRevokeRole, opts ...g
 	return out, nil
 }
 
+func (c *msgClient) BindPQKeys(ctx context.Context, in *MsgBindPQKeys, opts ...grpc.CallOption) (*MsgBindPQKeysResponse, error) {
+	out := new(MsgBindPQKeysResponse)
+	err := c.cc.Invoke(ctx, "/blockchain.alias.v1.Msg/BindPQKeys", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *msgClient) ClearPQBinding(ctx context.Context, in *MsgClearPQBinding, opts ...grpc.CallOption) (*MsgClearPQBindingResponse, error) {
+	out := new(MsgClearPQBindingResponse)
+	err := c.cc.Invoke(ctx, "/blockchain.alias.v1.Msg/ClearPQBinding", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *msgClient) UpdateParams(ctx context.Context, in *MsgUpdateParams, opts ...grpc.CallOption) (*MsgUpdateParamsResponse, error) {
 	out := new(MsgUpdateParamsResponse)
 	err := c.cc.Invoke(ctx, "/blockchain.alias.v1.Msg/UpdateParams", in, out, opts...)
@@ -1594,6 +1895,15 @@ type MsgServer interface {
 	GrantRole(context.Context, *MsgGrantRole) (*MsgGrantRoleResponse, error)
 	// RevokeRole removes one such grant. The same signers as GrantRole.
 	RevokeRole(context.Context, *MsgRevokeRole) (*MsgRevokeRoleResponse, error)
+	// BindPQKeys records the sender's post-quantum keys against their address.
+	//
+	// First write wins: an address that already has a binding is refused unless
+	// the keys are identical, in which case the message succeeds and says so, so
+	// a client that lost the response can safely send it again. Replacing a
+	// binding is governance's act (MsgClearPQBinding), never the owner's.
+	BindPQKeys(context.Context, *MsgBindPQKeys) (*MsgBindPQKeysResponse, error)
+	// ClearPQBinding removes an account's binding. Governance only.
+	ClearPQBinding(context.Context, *MsgClearPQBinding) (*MsgClearPQBindingResponse, error)
 	// UpdateParams sets the module parameters. Governance only, and since the
 	// administrator list moved to the role registry it sets exactly one.
 	UpdateParams(context.Context, *MsgUpdateParams) (*MsgUpdateParamsResponse, error)
@@ -1629,6 +1939,12 @@ func (*UnimplementedMsgServer) GrantRole(ctx context.Context, req *MsgGrantRole)
 }
 func (*UnimplementedMsgServer) RevokeRole(ctx context.Context, req *MsgRevokeRole) (*MsgRevokeRoleResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method RevokeRole not implemented")
+}
+func (*UnimplementedMsgServer) BindPQKeys(ctx context.Context, req *MsgBindPQKeys) (*MsgBindPQKeysResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method BindPQKeys not implemented")
+}
+func (*UnimplementedMsgServer) ClearPQBinding(ctx context.Context, req *MsgClearPQBinding) (*MsgClearPQBindingResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ClearPQBinding not implemented")
 }
 func (*UnimplementedMsgServer) UpdateParams(ctx context.Context, req *MsgUpdateParams) (*MsgUpdateParamsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method UpdateParams not implemented")
@@ -1800,6 +2116,42 @@ func _Msg_RevokeRole_Handler(srv interface{}, ctx context.Context, dec func(inte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Msg_BindPQKeys_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MsgBindPQKeys)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MsgServer).BindPQKeys(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/blockchain.alias.v1.Msg/BindPQKeys",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MsgServer).BindPQKeys(ctx, req.(*MsgBindPQKeys))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Msg_ClearPQBinding_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MsgClearPQBinding)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MsgServer).ClearPQBinding(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/blockchain.alias.v1.Msg/ClearPQBinding",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MsgServer).ClearPQBinding(ctx, req.(*MsgClearPQBinding))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Msg_UpdateParams_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(MsgUpdateParams)
 	if err := dec(in); err != nil {
@@ -1858,6 +2210,14 @@ var _Msg_serviceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RevokeRole",
 			Handler:    _Msg_RevokeRole_Handler,
+		},
+		{
+			MethodName: "BindPQKeys",
+			Handler:    _Msg_BindPQKeys_Handler,
+		},
+		{
+			MethodName: "ClearPQBinding",
+			Handler:    _Msg_ClearPQBinding_Handler,
 		},
 		{
 			MethodName: "UpdateParams",
@@ -2494,6 +2854,171 @@ func (m *MsgRevokeRoleResponse) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *MsgBindPQKeys) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgBindPQKeys) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgBindPQKeys) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.Mldsa65Signature) > 0 {
+		i -= len(m.Mldsa65Signature)
+		copy(dAtA[i:], m.Mldsa65Signature)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Mldsa65Signature)))
+		i--
+		dAtA[i] = 0x32
+	}
+	if len(m.Secp256k1Signature) > 0 {
+		i -= len(m.Secp256k1Signature)
+		copy(dAtA[i:], m.Secp256k1Signature)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Secp256k1Signature)))
+		i--
+		dAtA[i] = 0x2a
+	}
+	if len(m.Mldsa65PublicKey) > 0 {
+		i -= len(m.Mldsa65PublicKey)
+		copy(dAtA[i:], m.Mldsa65PublicKey)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Mldsa65PublicKey)))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.XwingPublicKey) > 0 {
+		i -= len(m.XwingPublicKey)
+		copy(dAtA[i:], m.XwingPublicKey)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.XwingPublicKey)))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.Secp256k1PublicKey) > 0 {
+		i -= len(m.Secp256k1PublicKey)
+		copy(dAtA[i:], m.Secp256k1PublicKey)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Secp256k1PublicKey)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Signer) > 0 {
+		i -= len(m.Signer)
+		copy(dAtA[i:], m.Signer)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Signer)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MsgBindPQKeysResponse) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgBindPQKeysResponse) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgBindPQKeysResponse) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.AlreadyBound {
+		i--
+		if m.AlreadyBound {
+			dAtA[i] = 1
+		} else {
+			dAtA[i] = 0
+		}
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MsgClearPQBinding) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgClearPQBinding) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgClearPQBinding) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.Reason) > 0 {
+		i -= len(m.Reason)
+		copy(dAtA[i:], m.Reason)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Reason)))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.Address) > 0 {
+		i -= len(m.Address)
+		copy(dAtA[i:], m.Address)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Address)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Authority) > 0 {
+		i -= len(m.Authority)
+		copy(dAtA[i:], m.Authority)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Authority)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MsgClearPQBindingResponse) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgClearPQBindingResponse) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgClearPQBindingResponse) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	return len(dAtA) - i, nil
+}
+
 func (m *MsgUpdateParams) Marshal() (dAtA []byte, err error) {
 	size := m.Size()
 	dAtA = make([]byte, size)
@@ -2841,6 +3366,81 @@ func (m *MsgRevokeRole) Size() (n int) {
 }
 
 func (m *MsgRevokeRoleResponse) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	return n
+}
+
+func (m *MsgBindPQKeys) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = len(m.Signer)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Secp256k1PublicKey)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.XwingPublicKey)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Mldsa65PublicKey)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Secp256k1Signature)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Mldsa65Signature)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	return n
+}
+
+func (m *MsgBindPQKeysResponse) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.AlreadyBound {
+		n += 2
+	}
+	return n
+}
+
+func (m *MsgClearPQBinding) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = len(m.Authority)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Address)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Reason)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	return n
+}
+
+func (m *MsgClearPQBindingResponse) Size() (n int) {
 	if m == nil {
 		return 0
 	}
@@ -4691,6 +5291,524 @@ func (m *MsgRevokeRoleResponse) Unmarshal(dAtA []byte) error {
 		}
 		if fieldNum <= 0 {
 			return fmt.Errorf("proto: MsgRevokeRoleResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgBindPQKeys) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgBindPQKeys: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgBindPQKeys: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Signer", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Signer = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Secp256k1PublicKey", wireType)
+			}
+			var byteLen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				byteLen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if byteLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + byteLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Secp256k1PublicKey = append(m.Secp256k1PublicKey[:0], dAtA[iNdEx:postIndex]...)
+			if m.Secp256k1PublicKey == nil {
+				m.Secp256k1PublicKey = []byte{}
+			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field XwingPublicKey", wireType)
+			}
+			var byteLen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				byteLen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if byteLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + byteLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.XwingPublicKey = append(m.XwingPublicKey[:0], dAtA[iNdEx:postIndex]...)
+			if m.XwingPublicKey == nil {
+				m.XwingPublicKey = []byte{}
+			}
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Mldsa65PublicKey", wireType)
+			}
+			var byteLen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				byteLen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if byteLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + byteLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Mldsa65PublicKey = append(m.Mldsa65PublicKey[:0], dAtA[iNdEx:postIndex]...)
+			if m.Mldsa65PublicKey == nil {
+				m.Mldsa65PublicKey = []byte{}
+			}
+			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Secp256k1Signature", wireType)
+			}
+			var byteLen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				byteLen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if byteLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + byteLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Secp256k1Signature = append(m.Secp256k1Signature[:0], dAtA[iNdEx:postIndex]...)
+			if m.Secp256k1Signature == nil {
+				m.Secp256k1Signature = []byte{}
+			}
+			iNdEx = postIndex
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Mldsa65Signature", wireType)
+			}
+			var byteLen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				byteLen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if byteLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + byteLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Mldsa65Signature = append(m.Mldsa65Signature[:0], dAtA[iNdEx:postIndex]...)
+			if m.Mldsa65Signature == nil {
+				m.Mldsa65Signature = []byte{}
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgBindPQKeysResponse) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgBindPQKeysResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgBindPQKeysResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AlreadyBound", wireType)
+			}
+			var v int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				v |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			m.AlreadyBound = bool(v != 0)
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgClearPQBinding) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgClearPQBinding: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgClearPQBinding: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Authority", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Authority = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Address", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Address = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Reason = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgClearPQBindingResponse) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgClearPQBindingResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgClearPQBindingResponse: illegal tag %d (wire type %d)", fieldNum, wire)
 		}
 		switch fieldNum {
 		default:

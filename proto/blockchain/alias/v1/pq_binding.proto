@@ -1,0 +1,60 @@
+syntax = "proto3";
+package blockchain.alias.v1;
+
+import "cosmos_proto/cosmos.proto";
+import "gogoproto/gogo.proto";
+
+option go_package = "yamale/blockchain/x/alias/types";
+
+// PQBinding is the record, kept on chain, that an account's post-quantum keys
+// are its own.
+//
+// An account that signs with secp256k1 alone is exposed the day a quantum
+// computer can recover a private key from a public one. The binding ties that
+// account to a hybrid KEM key (X-Wing) and a post-quantum signature key
+// (ML-DSA-65), proven by two signatures over one message, so that a service
+// which has to trust "this address owns these keys" can read the answer from
+// the ledger instead of from a database it also has to trust.
+//
+// The bytes are exactly those of the pqsig.Binding the apps sign; the message
+// both signatures cover is
+//
+//	"yamale/pq-binding/v1" || 0x00 || address || 0x00 || xwing key || ML-DSA-65 key
+//
+// and the digest that names a binding is the SHA-256 of that message, in hex.
+// The chain verifies both signatures before it writes the record, and never
+// stores one it could not verify.
+//
+// First write wins. Once an address has a binding, only governance can clear
+// it, because a binding the owner could silently replace is one an attacker who
+// briefly held the secp256k1 key could replace.
+message PQBinding {
+  // address is the account the keys belong to.
+  string address = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+
+  // secp256k1_public_key is the account's 33-byte compressed secp256k1 public
+  // key. It must hash to address, which is what makes the first signature a
+  // proof that the account itself made this claim.
+  bytes secp256k1_public_key = 2 [(gogoproto.customname) = "Secp256k1PublicKey"];
+
+  // xwing_public_key is 1,216 bytes of X-Wing, the hybrid X25519 plus ML-KEM-768
+  // key envelopes are sealed to.
+  bytes xwing_public_key = 3;
+
+  // mldsa65_public_key is 1,952 bytes of ML-DSA-65, the post-quantum signature
+  // key requests are verified with.
+  bytes mldsa65_public_key = 4;
+
+  // secp256k1_signature is 64 bytes (r || s) over the binding message, made by
+  // the key named above.
+  bytes secp256k1_signature = 5 [(gogoproto.customname) = "Secp256k1Signature"];
+
+  // mldsa65_signature is 3,309 bytes over the same message, made by the
+  // ML-DSA-65 key named above. It proves that whoever holds the secp256k1 key
+  // also holds the post-quantum one, rather than having been handed it.
+  bytes mldsa65_signature = 6;
+
+  // bound_height is the block at which the binding was written. It is set by
+  // the chain and ignored in a message.
+  int64 bound_height = 7;
+}

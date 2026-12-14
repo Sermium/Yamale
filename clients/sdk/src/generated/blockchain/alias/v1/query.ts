@@ -10,6 +10,7 @@ import { PageRequest, PageResponse } from "../../../cosmos/base/query/v1beta1/pa
 import { Alias } from "./alias.ts";
 import { Jurisdiction } from "./jurisdiction.ts";
 import { Params } from "./params.ts";
+import { PQBinding } from "./pq_binding.ts";
 import { Role, roleFromJSON, RoleGrant, roleToJSON } from "./role.ts";
 import { AuditorGrant, RegulatorAppointment, ViewingKey } from "./viewing_key.ts";
 
@@ -165,6 +166,27 @@ export interface QueryViewingKeysRequest {
  */
 export interface QueryViewingKeysResponse {
   keys: ViewingKey[];
+}
+
+/** QueryPQBindingRequest asks for one account's binding. */
+export interface QueryPQBindingRequest {
+  address: string;
+}
+
+/** QueryPQBindingResponse carries the binding. */
+export interface QueryPQBindingResponse {
+  binding: PQBinding | undefined;
+}
+
+/** QueryPQBindingsRequest pages through every binding. */
+export interface QueryPQBindingsRequest {
+  pagination: PageRequest | undefined;
+}
+
+/** QueryPQBindingsResponse is one page of bindings. */
+export interface QueryPQBindingsResponse {
+  bindings: PQBinding[];
+  pagination: PageResponse | undefined;
 }
 
 /** QueryRegulatorRequest asks who regulates one country. */
@@ -1154,6 +1176,259 @@ export const QueryViewingKeysResponse = {
   },
 };
 
+function createBaseQueryPQBindingRequest(): QueryPQBindingRequest {
+  return { address: "" };
+}
+
+export const QueryPQBindingRequest = {
+  encode(message: QueryPQBindingRequest, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
+    if (message.address !== "") {
+      writer.uint32(10).string(message.address);
+    }
+    return writer;
+  },
+
+  decode(input: _m0.Reader | Uint8Array, length?: number): QueryPQBindingRequest {
+    const reader = input instanceof _m0.Reader ? input : _m0.Reader.create(input);
+    let end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseQueryPQBindingRequest();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1:
+          if (tag !== 10) {
+            break;
+          }
+
+          message.address = reader.string();
+          continue;
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skipType(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): QueryPQBindingRequest {
+    return { address: isSet(object.address) ? globalThis.String(object.address) : "" };
+  },
+
+  toJSON(message: QueryPQBindingRequest): unknown {
+    const obj: any = {};
+    if (message.address !== "") {
+      obj.address = message.address;
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<QueryPQBindingRequest>): QueryPQBindingRequest {
+    return QueryPQBindingRequest.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<QueryPQBindingRequest>): QueryPQBindingRequest {
+    const message = createBaseQueryPQBindingRequest();
+    message.address = object.address ?? "";
+    return message;
+  },
+};
+
+function createBaseQueryPQBindingResponse(): QueryPQBindingResponse {
+  return { binding: undefined };
+}
+
+export const QueryPQBindingResponse = {
+  encode(message: QueryPQBindingResponse, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
+    if (message.binding !== undefined) {
+      PQBinding.encode(message.binding, writer.uint32(10).fork()).ldelim();
+    }
+    return writer;
+  },
+
+  decode(input: _m0.Reader | Uint8Array, length?: number): QueryPQBindingResponse {
+    const reader = input instanceof _m0.Reader ? input : _m0.Reader.create(input);
+    let end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseQueryPQBindingResponse();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1:
+          if (tag !== 10) {
+            break;
+          }
+
+          message.binding = PQBinding.decode(reader, reader.uint32());
+          continue;
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skipType(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): QueryPQBindingResponse {
+    return { binding: isSet(object.binding) ? PQBinding.fromJSON(object.binding) : undefined };
+  },
+
+  toJSON(message: QueryPQBindingResponse): unknown {
+    const obj: any = {};
+    if (message.binding !== undefined) {
+      obj.binding = PQBinding.toJSON(message.binding);
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<QueryPQBindingResponse>): QueryPQBindingResponse {
+    return QueryPQBindingResponse.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<QueryPQBindingResponse>): QueryPQBindingResponse {
+    const message = createBaseQueryPQBindingResponse();
+    message.binding = (object.binding !== undefined && object.binding !== null)
+      ? PQBinding.fromPartial(object.binding)
+      : undefined;
+    return message;
+  },
+};
+
+function createBaseQueryPQBindingsRequest(): QueryPQBindingsRequest {
+  return { pagination: undefined };
+}
+
+export const QueryPQBindingsRequest = {
+  encode(message: QueryPQBindingsRequest, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
+    if (message.pagination !== undefined) {
+      PageRequest.encode(message.pagination, writer.uint32(10).fork()).ldelim();
+    }
+    return writer;
+  },
+
+  decode(input: _m0.Reader | Uint8Array, length?: number): QueryPQBindingsRequest {
+    const reader = input instanceof _m0.Reader ? input : _m0.Reader.create(input);
+    let end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseQueryPQBindingsRequest();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1:
+          if (tag !== 10) {
+            break;
+          }
+
+          message.pagination = PageRequest.decode(reader, reader.uint32());
+          continue;
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skipType(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): QueryPQBindingsRequest {
+    return { pagination: isSet(object.pagination) ? PageRequest.fromJSON(object.pagination) : undefined };
+  },
+
+  toJSON(message: QueryPQBindingsRequest): unknown {
+    const obj: any = {};
+    if (message.pagination !== undefined) {
+      obj.pagination = PageRequest.toJSON(message.pagination);
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<QueryPQBindingsRequest>): QueryPQBindingsRequest {
+    return QueryPQBindingsRequest.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<QueryPQBindingsRequest>): QueryPQBindingsRequest {
+    const message = createBaseQueryPQBindingsRequest();
+    message.pagination = (object.pagination !== undefined && object.pagination !== null)
+      ? PageRequest.fromPartial(object.pagination)
+      : undefined;
+    return message;
+  },
+};
+
+function createBaseQueryPQBindingsResponse(): QueryPQBindingsResponse {
+  return { bindings: [], pagination: undefined };
+}
+
+export const QueryPQBindingsResponse = {
+  encode(message: QueryPQBindingsResponse, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
+    for (const v of message.bindings) {
+      PQBinding.encode(v!, writer.uint32(10).fork()).ldelim();
+    }
+    if (message.pagination !== undefined) {
+      PageResponse.encode(message.pagination, writer.uint32(18).fork()).ldelim();
+    }
+    return writer;
+  },
+
+  decode(input: _m0.Reader | Uint8Array, length?: number): QueryPQBindingsResponse {
+    const reader = input instanceof _m0.Reader ? input : _m0.Reader.create(input);
+    let end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseQueryPQBindingsResponse();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1:
+          if (tag !== 10) {
+            break;
+          }
+
+          message.bindings.push(PQBinding.decode(reader, reader.uint32()));
+          continue;
+        case 2:
+          if (tag !== 18) {
+            break;
+          }
+
+          message.pagination = PageResponse.decode(reader, reader.uint32());
+          continue;
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skipType(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): QueryPQBindingsResponse {
+    return {
+      bindings: globalThis.Array.isArray(object?.bindings)
+        ? object.bindings.map((e: any) => PQBinding.fromJSON(e))
+        : [],
+      pagination: isSet(object.pagination) ? PageResponse.fromJSON(object.pagination) : undefined,
+    };
+  },
+
+  toJSON(message: QueryPQBindingsResponse): unknown {
+    const obj: any = {};
+    if (message.bindings?.length) {
+      obj.bindings = message.bindings.map((e) => PQBinding.toJSON(e));
+    }
+    if (message.pagination !== undefined) {
+      obj.pagination = PageResponse.toJSON(message.pagination);
+    }
+    return obj;
+  },
+
+  create(base?: DeepPartial<QueryPQBindingsResponse>): QueryPQBindingsResponse {
+    return QueryPQBindingsResponse.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<QueryPQBindingsResponse>): QueryPQBindingsResponse {
+    const message = createBaseQueryPQBindingsResponse();
+    message.bindings = object.bindings?.map((e) => PQBinding.fromPartial(e)) || [];
+    message.pagination = (object.pagination !== undefined && object.pagination !== null)
+      ? PageResponse.fromPartial(object.pagination)
+      : undefined;
+    return message;
+  },
+};
+
 function createBaseQueryRegulatorRequest(): QueryRegulatorRequest {
   return { country: "" };
 }
@@ -2130,6 +2405,15 @@ export interface Query {
    */
   ViewingKeys(request: QueryViewingKeysRequest): Promise<QueryViewingKeysResponse>;
   /**
+   * PQBinding returns the post-quantum keys bound to one account.
+   *
+   * NotFound when the account has none: that is a fact a caller acts on (the
+   * account has not activated), not a transport failure to retry.
+   */
+  PQBinding(request: QueryPQBindingRequest): Promise<QueryPQBindingResponse>;
+  /** PQBindings lists every binding, paginated, in address order. */
+  PQBindings(request: QueryPQBindingsRequest): Promise<QueryPQBindingsResponse>;
+  /**
    * Regulator returns the authority appointed over one country, with its
    * current viewing key.
    *
@@ -2222,6 +2506,8 @@ export class QueryClientImpl implements Query {
     this.Jurisdiction = this.Jurisdiction.bind(this);
     this.Perimeter = this.Perimeter.bind(this);
     this.ViewingKeys = this.ViewingKeys.bind(this);
+    this.PQBinding = this.PQBinding.bind(this);
+    this.PQBindings = this.PQBindings.bind(this);
     this.Regulator = this.Regulator.bind(this);
     this.PayloadReaders = this.PayloadReaders.bind(this);
     this.Auditors = this.Auditors.bind(this);
@@ -2269,6 +2555,18 @@ export class QueryClientImpl implements Query {
     const data = QueryViewingKeysRequest.encode(request).finish();
     const promise = this.rpc.request(this.service, "ViewingKeys", data);
     return promise.then((data) => QueryViewingKeysResponse.decode(_m0.Reader.create(data)));
+  }
+
+  PQBinding(request: QueryPQBindingRequest): Promise<QueryPQBindingResponse> {
+    const data = QueryPQBindingRequest.encode(request).finish();
+    const promise = this.rpc.request(this.service, "PQBinding", data);
+    return promise.then((data) => QueryPQBindingResponse.decode(_m0.Reader.create(data)));
+  }
+
+  PQBindings(request: QueryPQBindingsRequest): Promise<QueryPQBindingsResponse> {
+    const data = QueryPQBindingsRequest.encode(request).finish();
+    const promise = this.rpc.request(this.service, "PQBindings", data);
+    return promise.then((data) => QueryPQBindingsResponse.decode(_m0.Reader.create(data)));
   }
 
   Regulator(request: QueryRegulatorRequest): Promise<QueryRegulatorResponse> {

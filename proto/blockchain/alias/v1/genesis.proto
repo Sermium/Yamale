@@ -4,6 +4,7 @@ package blockchain.alias.v1;
 import "blockchain/alias/v1/alias.proto";
 import "blockchain/alias/v1/jurisdiction.proto";
 import "blockchain/alias/v1/params.proto";
+import "blockchain/alias/v1/pq_binding.proto";
 import "blockchain/alias/v1/role.proto";
 import "blockchain/alias/v1/viewing_key.proto";
 import "gogoproto/gogo.proto";
@@ -79,4 +80,11 @@ message GenesisState {
   // sit in state forever, and the second would be a perimeter no authority
   // holds while looking to a human like chain-wide authority.
   repeated RoleGrant role_grants = 8 [(gogoproto.nullable) = false];
+
+  // pq_bindings is every account's post-quantum binding.
+  //
+  // Validate re-verifies both signatures of each rather than trusting them:
+  // nothing re-examines a record written at height zero, and a binding that
+  // was never proven would be read by every service as if it had been.
+  repeated PQBinding pq_bindings = 9 [(gogoproto.nullable) = false];
 }
