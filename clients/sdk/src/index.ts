@@ -378,3 +378,4 @@ export {
 } from './jewelreads.ts';
 export { JewelerStatus, type Jewel, type Jeweler, type Benefit, type Offer, type Reassignment, type Amendment, type Claim, type Card, type Listing } from './generated/blockchain/jewel/v1/jewel.ts';
 export { traceabilitySignBytes, sha256Hex, signedHeaders, type TraceabilityPurpose } from './traceabilityauth.ts';
+export { CUSTODIAN_CONTEXT, NoPqSeed, PQ_SIGNATURE_HEADER, pqSign, REQUEST_CONTEXT } from './pqsign.ts';
