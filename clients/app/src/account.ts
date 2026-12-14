@@ -38,7 +38,8 @@ import {
 } from '../../shared/account/biometric.ts';
 import { signedHeaders, type TraceabilityPurpose } from '../../sdk/src/traceabilityauth.ts';
 import { signingKey } from '../../sdk/src/accountsecret.ts';
-import { forgetPq, lookOnly, startFirstOpen, type PqContext } from '../../shared/account/pqstate.ts';
+import { NoPqSeed } from '../../sdk/src/pqsign.ts';
+import { forgetPq, heldSecret, lookOnly, startFirstOpen, type PqContext } from '../../shared/account/pqstate.ts';
 
 /** The account services, reached through this host like every Yamale app. */
 const SERVICES: Services = { custodianUrl: '/api/custodian', recoveryUrl: '/api/recovery' };
@@ -160,29 +161,39 @@ function leaveResetCopy(privateKey: Uint8Array): void {
     .finally(() => copy.fill(0));
 }
 
-async function fromKey(privateKey: Uint8Array, profile: Profile): Promise<Signer> {
+/**
+ * `opening` is the first open in flight (firstOpen below), when this sign-in
+ * started one: the session keeps a copy of the account secret and swaps it for
+ * the one the first open produces, which the API requests sign with.
+ */
+async function fromKey(privateKey: Uint8Array, profile: Profile, opening: Promise<Uint8Array | null> | null = null): Promise<Signer> {
   leaveResetCopy(privateKey);
-  // The account secret of either version: the session signs with its
-  // secp256k1 key alone, and holds nothing else.
+  // The account secret of either version. The chain signs with its secp256k1
+  // key; the API requests also need the secret's post-quantum seed.
   const key = signingKey(privateKey).slice();
   const wallet = await DirectSecp256k1Wallet.fromKey(key, 'yml');
+  const signer = new Signer(profile, wallet, key, privateKey.slice(), opening);
   // The caller's secret is no longer needed here: the first open and the
   // reset copy took their own copies synchronously above.
   privateKey.fill(0);
-  return new Signer(profile, wallet, key);
+  return signer;
 }
 
 /** The first open of post-quantum step 4 (shared/account/pqstate.ts) runs with this. */
 const pq = (): PqContext => ({ services: SERVICES, chainId: CHAIN_ID, lang: lang() });
 
 /**
- * The first open, in the background, on a copy of the secret: Pay's session
- * keeps only the signing key, which the first open never changes, so what it
- * produces lives in the account on this device and at the services.
+ * The first open, in the background, on a copy of the secret. It resolves to
+ * a fresh copy of the secret the account should be held as from now on (the
+ * version 2 it upgraded to, or the version 1 it fell back to), which the
+ * Signer takes over; null if it failed. Never rejects.
  */
-function firstOpen(secret: Uint8Array, password: string, fresh = false): void {
+function firstOpen(secret: Uint8Array, password: string, fresh = false): Promise<Uint8Array | null> {
   const copy = secret.slice();
-  void startFirstOpen(copy, password, pq(), { fresh }).then((next) => { if (next !== copy) next.fill(0); copy.fill(0); });
+  return startFirstOpen(copy, password, pq(), { fresh })
+    .then((next) => { const own = next.slice(); if (next !== copy) next.fill(0); return own; })
+    .catch(() => null)
+    .finally(() => copy.fill(0));
 }
 
 /** Opened without the password (biometrics, a hand-off): only look. */
@@ -240,8 +251,8 @@ export async function signUp(email: string, details: Details, password: string, 
     first_name: details.firstName.trim(), last_name: details.lastName.trim(), birth_date: details.birthDate ?? '',
   }, CHAIN_ID).catch(() => undefined);
   if (details.country) await requestOnboarding(made.privateKey, address, details.country, CHAIN_ID).catch(() => undefined);
-  firstOpen(made.privateKey, password, true);
-  return fromKey(made.privateKey, profile);
+  const opening = firstOpen(made.privateKey, password, true);
+  return fromKey(made.privateKey, profile, opening);
 }
 
 /**
@@ -255,8 +266,8 @@ export async function signIn(email: string, password: string): Promise<SignInSte
   if (local && local.email === canonical) {
     try {
       const key = await unlockAccount(local, password);
-      firstOpen(key, password);
-      return { kind: 'done', signer: await fromKey(key, { name: await nameFor(key, local.address, local.email), email: local.email }) };
+      const opening = firstOpen(key, password);
+      return { kind: 'done', signer: await fromKey(key, { name: await nameFor(key, local.address, local.email), email: local.email }, opening) };
     } catch (err) {
       if (err instanceof WrongPassword) return { kind: 'failed', reason: 'wrong' };
       throw err;
@@ -281,8 +292,8 @@ export async function signIn(email: string, password: string): Promise<SignInSte
       }
       rememberName(adopted.address, legacy.profile.name);
       dropLegacy(legacy);
-      firstOpen(key, password);
-      return { kind: 'done', signer: await fromKey(key, { ...legacy.profile, email: canonical }) };
+      const opening = firstOpen(key, password);
+      return { kind: 'done', signer: await fromKey(key, { ...legacy.profile, email: canonical }, opening) };
     }
     key.fill(0);
     // The email is taken by an account made in another app: that one is the
@@ -315,8 +326,8 @@ export async function finishSignIn(step: Extract<SignInStep, { kind: 'code' }>, 
     await adoptKey(out.privateKey, step.email, step.password);
     updateAccount({ protection: 'enrolled' });
   }
-  firstOpen(out.privateKey, step.password);
-  const signer = await fromKey(out.privateKey, { name: await nameFor(out.privateKey, out.address, step.email), email: step.email });
+  const opening = firstOpen(out.privateKey, step.password);
+  const signer = await fromKey(out.privateKey, { name: await nameFor(out.privateKey, out.address, step.email), email: step.email }, opening);
   return { kind: 'done', signer, ...(step.previous ? { previous: step.previous } : {}) };
 }
 
@@ -385,8 +396,23 @@ export function signOut(): void {
  * can read one is a screen that will eventually display one.
  */
 export class Signer {
+  /**
+   * `key` is the secp256k1 key (null for a phrase account). `secret` is this
+   * session's own copy of the account secret, which carries the post-quantum
+   * seed; `opening` is the first open in flight, whose result replaces it.
+   */
+  private secret: Uint8Array | null;
+  private opened: Promise<void>;
+
   constructor(readonly profile: Profile, private readonly wallet: OfflineDirectSigner,
-    private readonly key: Uint8Array | null) {}
+    private readonly key: Uint8Array | null, secret: Uint8Array | null = null,
+    opening: Promise<Uint8Array | null> | null = null) {
+    this.secret = secret;
+    this.opened = (opening ?? Promise.resolve(null)).then((next) => {
+      if (!next) return;
+      if (this.secret) { this.secret.fill(0); this.secret = next; } else next.fill(0);
+    }).catch(() => undefined);
+  }
 
   /** For the SDK only. Never render this. */
   async internalAddress(): Promise<string> {
@@ -403,12 +429,14 @@ export class Signer {
    * a screen can ask them for something without ever holding the key.
    */
   async apiHeaders(purpose: TraceabilityPurpose, subject: string): Promise<Record<string, string>> {
-    const key = this.key ?? await privateKeyFromMnemonic((this.wallet as unknown as { mnemonic: string }).mnemonic);
-    try {
-      return signedHeaders(key, purpose, CHAIN_ID, subject);
-    } finally {
-      if (!this.key) key.fill(0);
-    }
+    // A request made right after sign-in waits for the first open, so it
+    // carries the seed the open produced; the secret is read after the wait.
+    await this.opened;
+    // A phrase account has no seed to sign with: it is refused here (NoPqSeed),
+    // as the API would refuse it.
+    if (!this.secret) throw new NoPqSeed();
+    this.secret = heldSecret(this.secret);
+    return signedHeaders(this.secret, purpose, CHAIN_ID, subject);
   }
 
   /** Whether this is an old account of this app, with a phrase, rather than a shared one. */

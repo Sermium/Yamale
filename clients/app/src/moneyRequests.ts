@@ -29,9 +29,14 @@ export type Outcome<T> = { ok: true; value: T } | { ok: false; status: number; e
 
 const utf8 = new TextEncoder();
 
-async function call<T>(path: string, init: RequestInit): Promise<Outcome<T>> {
+/**
+ * `init` may be built lazily: signing the headers can fail (a phrase account
+ * has no post-quantum seed), and that lands here as a failed outcome, like any
+ * other API failure, rather than escaping into the screen.
+ */
+async function call<T>(path: string, init: RequestInit | (() => Promise<RequestInit>)): Promise<Outcome<T>> {
   try {
-    const res = await fetch(`${ACCOUNTS_API}${path}`, init);
+    const res = await fetch(`${ACCOUNTS_API}${path}`, typeof init === 'function' ? await init() : init);
     const body = await res.json().catch(() => ({}));
     if (!res.ok) return { ok: false, status: res.status, error: String((body as { error?: unknown }).error ?? '') };
     return { ok: true, value: body as T };
@@ -47,25 +52,25 @@ export async function askFor(signer: Signer, input: {
   const bytes = utf8.encode(JSON.stringify({
     to: input.to.trim(), amount: input.amount, denom: input.denom, note: input.note.trim(), lang: input.lang, amount_text: input.amountText,
   }));
-  return call('/v1/requests', {
+  return call('/v1/requests', async () => ({
     method: 'POST',
     headers: { ...(await signer.apiHeaders('request-create', sha256Hex(bytes))), 'Content-Type': 'application/json' },
     body: bytes as Uint8Array<ArrayBuffer>,
-  });
+  }));
 }
 
 /** This account's requests, both ways, newest first. */
 export async function myRequests(signer: Signer): Promise<Outcome<{ incoming: MoneyRequest[]; outgoing: MoneyRequest[] }>> {
   const me = await signer.internalAddress();
-  return call('/v1/requests', { headers: await signer.apiHeaders('requests-read', me) });
+  return call('/v1/requests', async () => ({ headers: await signer.apiHeaders('requests-read', me) }));
 }
 
 async function update(signer: Signer, id: string, action: 'paid' | 'decline' | 'cancel', tx = ''): Promise<Outcome<MoneyRequest>> {
-  return call(`/v1/requests/${id}/${action}`, {
+  return call(`/v1/requests/${id}/${action}`, async () => ({
     method: 'POST',
     headers: { ...(await signer.apiHeaders('request-update', `${id}:${action}:${tx}`)), 'Content-Type': 'application/json' },
     ...(action === 'paid' ? { body: JSON.stringify({ tx }) } : {}),
-  });
+  }));
 }
 
 export const decline = (signer: Signer, id: string) => update(signer, id, 'decline');
