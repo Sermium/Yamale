@@ -27,6 +27,7 @@ import { canonicalEmail, depositDigest, signDeposit, type Holding } from '../../
 import { base64, encodeHolding, type Services } from '../../wallet/src/account/enrol.ts';
 import { protect, ROLE_CUSTODIAN, ROLE_DEVICE, ROLE_RECOVERY } from '../../wallet/src/account/protect.ts';
 import { claimBinding } from './pqclient.ts';
+import { forgetResetSeed } from './resetseed.ts';
 
 const utf8 = new TextEncoder();
 const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
@@ -176,6 +177,9 @@ export function pendingReset(): PendingReset | null {
   try { return JSON.parse(localStorage.getItem(PENDING) ?? 'null') as PendingReset | null; } catch { return null; }
 }
 export function forgetPendingReset(): void {
+  // The seed kept for this reset goes with it (resetseed.ts).
+  const id = pendingReset()?.id;
+  if (id) forgetResetSeed(localStorage, id);
   try { localStorage.removeItem(PENDING); } catch { /* nothing kept */ }
 }
 

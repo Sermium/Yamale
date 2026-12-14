@@ -437,7 +437,7 @@ proxy, the funnel, or that anybody but the author has run it.
 
 **Post-quantum step 4, part 3: known gaps (2026-12-14).**
 
-- A reset whose tab closes, or reloads, between the binding claim and the password change loses its new seed; the next reset from that copy answers 409 for up to seven days (the pending claim) or until an operator clears it. A fix keeps the seed sealed in the pending-reset record.
+- Since 2026-12-14 a reset's new post-quantum seed is kept sealed in the browser under the reset's own key (AES-256-GCM, key from the account key the released halves open and the reset id; clients/shared/account/resetseed.ts), so a reload or a new tab in the same browser finishes the reset with the same seed; only a reset finished from a different browser after a failed attempt still meets the 409 (up to seven days, or until an operator clears it).
 - A 409 on that claim always says another key is bound, though for a copy that already has a seed it can also mean its own claim passed the 30-day cap; the remedy is the same.
 - A tab still running an app from before 2026-12-14 sends secp256k1 alone and is refused until it reloads.
 - The custodian test suite takes about 18 minutes here; run it with `go test -timeout 25m`.

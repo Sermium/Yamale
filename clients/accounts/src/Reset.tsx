@@ -15,9 +15,10 @@ import {
   cancelResetWithLink, changePassword, claimReset, depositResetCopy, finishReset, forgetPendingReset, pendingReset,
   requestResetCode, startReset, type Failure, type PendingReset,
 } from '../../shared/account/reset.ts';
+import { seedForReset } from '../../shared/account/resetseed.ts';
 import { startSignIn } from '../../shared/account/signin.ts';
 import { backedUpElsewhere, backupPending, forgetPq, startFirstOpen, type PqContext } from '../../shared/account/pqstate.ts';
-import { bindingDigest, newPqSeed } from '../../sdk/src/pqbinding.ts';
+import { bindingDigest } from '../../sdk/src/pqbinding.ts';
 import type { Services } from '../../wallet/src/account/enrol.ts';
 import { PasswordField } from '../../shared/account/PasswordField.tsx';
 
@@ -104,7 +105,9 @@ export function ForgotPassword({ services, onDone, onBack }: {
     // A reset copy left before the account had its post-quantum seed gets one
     // here, and the binding is claimed before the password change, which the
     // services refuse without it (shared/account/reset.ts finishReset).
-    seedRef.current ??= newPqSeed();
+    // The seed is stored before the claim, sealed under this reset's own key, so
+    // a reload or a new tab after the claim finds it again (shared/account/resetseed.ts).
+    seedRef.current ??= seedForReset(localStorage, pending.id, claimed.key);
     const done = await finishReset(services, pending, claimed.key, claimed.tickets, password,
       { chainId: CHAIN_ID, lang: lang(), seed: seedRef.current });
     if (!done.ok) {
