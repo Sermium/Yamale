@@ -24,6 +24,7 @@ import type { EncodeObject, SignerOptions, SubmitResult } from '../../sdk/src/si
 import { signedHeaders } from '../../sdk/src/traceabilityauth.ts';
 import { readAccount, sponsorListOf, updateAccount, type KeyStore } from './device.ts';
 import { ACCOUNTS_API } from './people.ts';
+import { pqCosigner } from './pqcosigner.ts';
 
 export type BindingRead =
   | { state: 'none' }
@@ -74,6 +75,13 @@ const PATH = `${ACCOUNTS_API}/v1/pq/binding`;
 
 /** The chain's refusal of a second binding with other keys (x/alias ErrPQBindingExists). */
 const OTHER_KEYS_BOUND = 'already has post-quantum keys bound';
+
+/**
+ * The refusal of a transaction without its second signature (x/alias
+ * ErrPQSignatureRequired). Here it too means other keys are bound: with these,
+ * the co-signer would have signed.
+ */
+const SECOND_SIGNATURE_ASKED = 'so its transactions need a post-quantum signature too';
 
 export async function readBinding(address: string, fetchImpl: typeof fetch = fetch): Promise<BindingRead> {
   try {
@@ -170,12 +178,15 @@ export async function activateBinding(secret: Uint8Array, b: Binding, ctx: Activ
     const wallet = await DirectSecp256k1Wallet.fromKey(key, 'yml');
     const options: SignerOptions = {
       rpcUrl: chain.rpcUrl, chainId: ctx.chainId, gasPrice: chain.gasPrice ?? 0, feeGranter: granter,
+      // Nothing is bound the first time, and the transaction is signed once. A
+      // repeat, after an answer that was lost, finds these keys bound.
+      cosigner: pqCosigner(async (use) => use(secret)),
     };
     submitter = chain.connect ? chain.connect(wallet, options) : await chainSigner(wallet, options);
     const out = await submitter.submit([bindMessage(b, b.address)], '', BIND_PQ_GAS);
     if (out.succeeded) return 'ok';
     const log = `${out.raw?.rawLog ?? ''} ${out.error?.raw ?? ''}`;
-    return log.includes(OTHER_KEYS_BOUND) ? 'conflict' : 'unreachable';
+    return log.includes(OTHER_KEYS_BOUND) || log.includes(SECOND_SIGNATURE_ASKED) ? 'conflict' : 'unreachable';
   } catch {
     return 'unreachable';
   } finally {

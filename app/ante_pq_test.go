@@ -16,6 +16,7 @@ import (
 	txtypes "github.com/cosmos/cosmos-sdk/types/tx"
 	"github.com/cosmos/cosmos-sdk/types/tx/signing"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
+	"github.com/cosmos/cosmos-sdk/x/authz"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protowire"
@@ -89,6 +90,8 @@ func (w *pqWorld) disclose(p pqPerson) {
 // honest one; a test changes what it is about.
 type pqTx struct {
 	signers  []pqPerson // each sends a coin, and signs with secp256k1
+	messages []sdk.Msg  // instead of sending coins
+	keyless  bool       // the signers' public keys are left out
 	pq       []pqPerson // each signs with ML-DSA-65
 	chainID  string     // what the ML-DSA signatures name, if not the chain's
 	sequence uint64     // of every signer
@@ -118,6 +121,19 @@ func (w *pqWorld) bytes(x pqTx) []byte {
 		require.NoError(t, err)
 		infos = append(infos, &txtypes.SignerInfo{PublicKey: pub, Sequence: x.sequence,
 			ModeInfo: &txtypes.ModeInfo{Sum: &txtypes.ModeInfo_Single_{Single: &txtypes.ModeInfo_Single{Mode: signing.SignMode_SIGN_MODE_DIRECT}}}})
+	}
+	if x.messages != nil {
+		messages = nil
+		for _, m := range x.messages {
+			msg, err := codectypes.NewAnyWithValue(m)
+			require.NoError(t, err)
+			messages = append(messages, msg)
+		}
+	}
+	if x.keyless {
+		for _, info := range infos {
+			info.PublicKey = nil
+		}
 	}
 	core, err := (&txtypes.TxBody{Messages: messages, Memo: "rent"}).Marshal()
 	require.NoError(t, err)
@@ -275,12 +291,12 @@ func TestPQTransactionSignaturesRefused(t *testing.T) {
 	wrongNumber.number += 1
 
 	for name, x := range map[string]pqTx{
-		"made for another chain":          with(func(x *pqTx) { x.chainID = "another-chain" }),
-		"made for another account number": with(func(x *pqTx) { x.pq = []pqPerson{wrongNumber} }),
-		"by an account with no keys":      {signers: []pqPerson{bob}, pq: []pqPerson{bob}},
+		"made for another chain":                                      with(func(x *pqTx) { x.chainID = "another-chain" }),
+		"made for another account number":                             with(func(x *pqTx) { x.pq = []pqPerson{wrongNumber} }),
+		"by an account with no keys":                                  {signers: []pqPerson{bob}, pq: []pqPerson{bob}},
 		"by an account that does not sign, in place of one that does": with(func(x *pqTx) { x.pq = []pqPerson{carol} }),
-		"more of them than signers":       with(func(x *pqTx) { x.pq = []pqPerson{alice, carol} }),
-		"the same signer twice":           {signers: []pqPerson{alice, bob}, pq: []pqPerson{alice, alice}},
+		"more of them than signers":                                   with(func(x *pqTx) { x.pq = []pqPerson{alice, carol} }),
+		"the same signer twice":                                       {signers: []pqPerson{alice, bob}, pq: []pqPerson{alice, alice}},
 		"cut short": with(func(x *pqTx) {
 			x.entries = func(e []aliastypes.PQTxSignature) []aliastypes.PQTxSignature {
 				e[0].Mldsa65Signature = e[0].Mldsa65Signature[:3308]
@@ -481,4 +497,58 @@ func TestTheSDKsTransactionPassesTheAnteChain(t *testing.T) {
 	ctx, err := w.runBytes(w.ctx, raw, false)
 	require.NoError(t, err)
 	require.Equal(t, []string{v.Address}, signedEvents(ctx))
+}
+
+// Self-custody ends the rule for an account for good, so its two steps need
+// both signatures even while the rule is off. Otherwise a stolen classic key
+// could walk the account out before governance turns the rule on.
+func TestLeavingForSelfCustodyAlwaysNeedsBothSignatures(t *testing.T) {
+	w := newPQWorld(t, false)
+	alice, bob := w.person("alice", 1, true), w.person("bob", 2, false)
+	gone := w.person("gone", 3, true)
+	w.disclose(gone)
+	request := func(p pqPerson) sdk.Msg { return &selfcustodytypes.MsgRequestDisclosure{Account: p.address} }
+	confirm := func(p pqPerson) sdk.Msg { return &selfcustodytypes.MsgConfirmDisclosure{Account: p.address} }
+	exec := func(by pqPerson, msgs ...sdk.Msg) sdk.Msg {
+		m := authz.NewMsgExec(sdk.MustAccAddressFromBech32(by.address), msgs)
+		return &m
+	}
+
+	for name, msg := range map[string]sdk.Msg{"request": request(alice), "confirm": confirm(alice)} {
+		t.Run(name, func(t *testing.T) {
+			_, err := w.run(pqTx{signers: []pqPerson{alice}, messages: []sdk.Msg{msg}})
+			require.ErrorIs(t, err, aliastypes.ErrPQSignatureRequired)
+			_, err = w.run(pqTx{signers: []pqPerson{alice}, pq: []pqPerson{alice}, messages: []sdk.Msg{msg}})
+			require.NoError(t, err)
+
+			// Through somebody the classic key authorised, however deep.
+			_, err = w.run(pqTx{signers: []pqPerson{bob}, messages: []sdk.Msg{exec(bob, msg)}})
+			require.ErrorIs(t, err, aliastypes.ErrPQSignatureRequired)
+			_, err = w.run(pqTx{signers: []pqPerson{bob}, messages: []sdk.Msg{exec(bob, exec(alice, msg))}})
+			require.ErrorIs(t, err, aliastypes.ErrPQSignatureRequired)
+		})
+	}
+
+	// Cancelling protects the account, so either key may do it; and nobody
+	// else is asked.
+	for name, x := range map[string]pqTx{
+		"cancelling":          {signers: []pqPerson{alice}, messages: []sdk.Msg{&selfcustodytypes.MsgCancelDisclosure{Account: alice.address}}},
+		"an unbound account":  {signers: []pqPerson{bob}, messages: []sdk.Msg{request(bob)}},
+		"one that left":       {signers: []pqPerson{gone}, messages: []sdk.Msg{request(gone)}},
+		"an ordinary payment": {signers: []pqPerson{alice}},
+	} {
+		_, err := w.run(x)
+		require.NoError(t, err, name)
+	}
+}
+
+// An estimate may leave the public key out, as the SDK allows. The transaction
+// data panics on it, so the decorator has to look first.
+func TestAnEstimateWithoutAPublicKeyDoesNotPanic(t *testing.T) {
+	w := newPQWorld(t, true)
+	bob := w.person("bob", 2, false)
+	require.NotPanics(t, func() {
+		_, err := w.runBytes(w.ctx, w.bytes(pqTx{signers: []pqPerson{bob}, keyless: true}), true)
+		require.NoError(t, err)
+	})
 }

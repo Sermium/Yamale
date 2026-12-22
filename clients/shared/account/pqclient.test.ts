@@ -127,6 +127,12 @@ test('a sponsor answer without a list is recorded as stale, so the next activati
   assert.equal(h.log[0], `POST ${SPONSOR}`, 'asked again, signed, to be re-granted');
 });
 
+test('the chain asking for the second signature is a conflict too: other keys are bound', async () => {
+  const h = harness({ outcome: { succeeded: false, code: 27, raw: { rawLog: 'yml1x: this account has post-quantum keys bound, so its transactions need a post-quantum signature too' } } as never });
+  await adoptKey(key, 'a@b.c', 'the long password', h.store);
+  assert.equal(await activateBinding(secretV2(key, seed), binding, h.ctx), 'conflict');
+});
+
 test('the chain refusing other keys is a conflict', async () => {
   const h = harness({ outcome: { succeeded: false, code: 1107, raw: {
     rawLog: 'failed to execute message; message index: 0: this address already has post-quantum keys bound; only governance can clear them: post-quantum binding exists',

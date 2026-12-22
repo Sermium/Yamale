@@ -18,12 +18,19 @@ test('signs twice only with the seed the account bound', async () => {
   assert.equal(await ready(holding(secretV2(KEY, fill(0x33))), binding), false, 'another seed');
   assert.equal(await ready(holding(KEY), binding), false, 'a key without a seed');
   assert.equal(await ready(async () => { throw new NoPqSeed(); }, binding), false, 'a phrase account');
-  assert.equal(await ready(async () => { throw new Error('must not be asked'); }, null), false, 'nothing bound');
+  assert.equal(await ready(holding(secretV2(KEY, fill(0x22))), null), false, 'nothing bound');
 });
 
 test('a node that does not answer is not an account with nothing bound', async () => {
   const c = pqCosigner(holding(secretV2(KEY, fill(0x22))), async () => ({ ok: false, reason: 'unreachable', detail: 'http 502' }));
   await assert.rejects(c.ready(binding.address), /network request failed/);
+});
+
+test('keys being bound right now are waited for', async () => {
+  let bound: Binding | null = null;
+  const secret = secretV2(KEY, fill(0x22));
+  const c = pqCosigner(async (use) => { bound = binding; return use(secret); }, async () => ({ ok: true, height: 1, value: bound }));
+  assert.equal(await c.ready(binding.address), true);
 });
 
 test('a locked app says so rather than sending with one signature', async () => {

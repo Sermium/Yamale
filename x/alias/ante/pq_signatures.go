@@ -5,6 +5,7 @@ package ante
 
 import (
 	"context"
+	"slices"
 
 	errorsmod "cosmossdk.io/errors"
 	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
@@ -12,9 +13,11 @@ import (
 	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 	authante "github.com/cosmos/cosmos-sdk/x/auth/ante"
 	authsigning "github.com/cosmos/cosmos-sdk/x/auth/signing"
+	"github.com/cosmos/cosmos-sdk/x/authz"
 
 	"yamale/blockchain/pqsig"
 	"yamale/blockchain/x/alias/types"
+	selfcustodytypes "yamale/blockchain/x/selfcustody/types"
 )
 
 // BindingKeeper is what the decorator asks of x/alias.
@@ -40,10 +43,16 @@ func AcceptsExtension(option *codectypes.Any) bool {
 // and, once governance requires them, refuses a bound account's transaction
 // that lacks one.
 //
-// It must run after the SDK's signature verification. By then the transaction
-// has paid its fee, its classic signatures hold and its sequence is right, so
-// nobody can make a node verify post-quantum signatures for free, and this
-// decorator need not check the sequence again: it is inside the signed bytes.
+// The steps out of the rule need the signature whether or not it is on: an
+// account disclosed in x/selfcustody is exempt for good, so if its classic key
+// alone could disclose it while the rule is off, whoever stole that key would
+// be exempt on the day the rule starts.
+//
+// It must run after the SDK's signature verification. By then the classic
+// signatures hold and the sequence is right, so only somebody holding a bound
+// account's classic key can make a node verify a post-quantum signature, and
+// this decorator need not check the sequence again: it is inside the signed
+// bytes.
 type PQSignatureDecorator struct {
 	accounts    authante.AccountKeeper
 	bindings    BindingKeeper
@@ -64,6 +73,21 @@ func (d PQSignatureDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bo
 	adaptable, ok := tx.(authsigning.V2AdaptableTx)
 	if !ok {
 		return ctx, errorsmod.Wrapf(sdkerrors.ErrTxDecode, "expected a transaction with its raw bytes, got %T", tx)
+	}
+	keys, err := sigTx.GetPubKeys()
+	if err != nil {
+		return ctx, err
+	}
+	for _, key := range keys {
+		if key != nil {
+			continue
+		}
+		// GetSigningTxData panics on a signer without its public key, which an
+		// estimate may leave out. The SDK does not reach it when simulating.
+		if simulate {
+			return next(ctx, tx, simulate)
+		}
+		return ctx, errorsmod.Wrap(sdkerrors.ErrInvalidPubKey, "a signer has no public key")
 	}
 	raw := adaptable.GetSigningTxData()
 	body, carried, err := types.SplitPQTxSignatures(raw.BodyBytes)
@@ -93,13 +117,16 @@ func (d PQSignatureDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bo
 		signatures[entry.Signer] = entry.Mldsa65Signature
 	}
 
+	leaving, err := disclosing(sigTx.GetMsgs())
+	if err != nil {
+		return ctx, err
+	}
+
 	verified := 0
+	signs := make(map[string]bool, len(signers))
 	for _, signer := range signers {
-		account, err := authante.GetSignerAcc(ctx, d.accounts, signer)
-		if err != nil {
-			return ctx, err
-		}
-		address := account.GetAddress().String()
+		address := sdk.AccAddress(signer).String()
+		signs[address] = true
 		binding, bound, err := d.bindings.PQBindingOf(ctx, address)
 		if err != nil {
 			return ctx, err
@@ -111,7 +138,7 @@ func (d PQSignatureDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bo
 		case !bound:
 			continue
 		case !signed:
-			asked, err := d.asked(ctx, address)
+			asked, err := d.asked(ctx, address, slices.Contains(leaving, address))
 			if err != nil {
 				return ctx, err
 			}
@@ -128,6 +155,10 @@ func (d PQSignatureDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bo
 		}
 		verified++
 
+		account, err := authante.GetSignerAcc(ctx, d.accounts, signer)
+		if err != nil {
+			return ctx, err
+		}
 		ctx.GasMeter().ConsumeGas(types.PQTxSigGas, "ml-dsa-65 transaction signature")
 		// The same conditions under which the SDK verifies the first signature.
 		if !simulate && !ctx.IsReCheckTx() && ctx.IsSigverifyTx() {
@@ -154,14 +185,65 @@ func (d PQSignatureDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bo
 	if verified != len(entries) {
 		return ctx, errorsmod.Wrap(types.ErrPQSignatureInvalid, "a post-quantum signature names an account that does not sign this transaction")
 	}
+	// An account can also be disclosed by somebody it authorised through
+	// x/authz, in a transaction it does not sign. Bound, it has to sign.
+	for _, address := range leaving {
+		if signs[address] {
+			continue
+		}
+		_, bound, err := d.bindings.PQBindingOf(ctx, address)
+		if err != nil {
+			return ctx, err
+		}
+		if !bound {
+			continue
+		}
+		asked, err := d.asked(ctx, address, true)
+		if err != nil {
+			return ctx, err
+		}
+		if asked {
+			return ctx, errorsmod.Wrap(types.ErrPQSignatureRequired, address)
+		}
+	}
 	return next(ctx, tx, simulate)
 }
 
-// asked reports whether a bound account must sign twice.
-func (d PQSignatureDecorator) asked(ctx sdk.Context, address string) (bool, error) {
-	required, err := d.bindings.PQSignaturesRequired(ctx)
-	if err != nil || !required {
-		return false, err
+// disclosing lists the accounts whose self-custody the messages ask for or
+// confirm, including inside x/authz. The other wrappers need no look: x/group,
+// x/gov and interchain accounts act only for accounts that have no key, and an
+// account binds with its key.
+func disclosing(msgs []sdk.Msg) ([]string, error) {
+	var out []string
+	for _, msg := range msgs {
+		switch m := msg.(type) {
+		case *selfcustodytypes.MsgRequestDisclosure:
+			out = append(out, m.Account)
+		case *selfcustodytypes.MsgConfirmDisclosure:
+			out = append(out, m.Account)
+		case *authz.MsgExec:
+			inner, err := m.GetMessages()
+			if err != nil {
+				return nil, errorsmod.Wrap(err, "cannot inspect the messages inside MsgExec")
+			}
+			nested, err := disclosing(inner)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, nested...)
+		}
+	}
+	return out, nil
+}
+
+// asked reports whether a bound account must sign twice. always is for the
+// steps out of the rule, which need both signatures even while it is off.
+func (d PQSignatureDecorator) asked(ctx sdk.Context, address string, always bool) (bool, error) {
+	if !always {
+		required, err := d.bindings.PQSignaturesRequired(ctx)
+		if err != nil || !required {
+			return false, err
+		}
 	}
 	disclosed, err := d.disclosures.IsDisclosed(ctx, address)
 	return !disclosed, err

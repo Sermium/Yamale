@@ -36,7 +36,8 @@ func newAnteHandler(app *App) (sdk.AnteHandler, error) {
 		authante.NewSigGasConsumeDecorator(app.AuthKeeper, authante.DefaultSigVerificationGasConsumer),
 		authante.NewSigVerificationDecorator(app.AuthKeeper, app.txConfig.SignModeHandler()),
 		// A bound account's second signature. Directly after the first ones are
-		// verified, so that nobody can make a node verify it for free.
+		// verified, so that only somebody holding the account's classic key can
+		// make a node verify it.
 		aliasante.NewPQSignatureDecorator(app.AuthKeeper, app.AliasKeeper, app.SelfCustodyKeeper),
 		authante.NewIncrementSequenceDecorator(app.AuthKeeper),
 		// Both validatorgov decorators must run after SigVerificationDecorator.

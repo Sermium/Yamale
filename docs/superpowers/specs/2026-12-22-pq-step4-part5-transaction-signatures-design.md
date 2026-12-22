@@ -1,6 +1,7 @@
 # Post-quantum step 4, part 5: two signatures on transactions
 
-Status: approved in conversation 2026-12-22. Nothing here is built.
+Status: approved in conversation 2026-12-22; built and checked on a local chain
+the same day. Not deployed.
 
 This is part 5 of step 4 in `2026-12-03-post-quantum-design.md`. Part 4
 (`2026-12-14-pq-step4-part4-bindings-on-chain-design.md`, live since
@@ -15,7 +16,10 @@ money. Part 5 makes the chain ask for both.
 2. **The way out is self-custody.** An account whose key was handed over through
    `x/selfcustody` (requested, waited, confirmed) signs with secp256k1 alone.
    Both steps are the account's own transactions, so with the rule on they carry
-   both signatures: the classic key alone cannot escape the rule.
+   both signatures: the classic key alone cannot escape the rule. **The chain asks
+   for both on these two steps even while the rule is off** (added by the final
+   review): a disclosure is permanent, so a stolen classic key could otherwise
+   take the account out before the rule starts.
 3. Its own upgrade, `pq-tx-signatures`; the owner casts the vote. The rule starts
    off, and a second vote turns it on.
 
@@ -45,17 +49,23 @@ mode (it means patching the SDK).
 ## What the chain checks
 
 A decorator in `x/alias/ante`, directly after the SDK's own signature check, so
-that nobody makes a node verify ML-DSA for free.
+that only somebody holding the account's classic key can make a node verify
+ML-DSA.
 
 1. Another critical extension, or ours twice, or ours not last: refused.
 2. Every entry names a signer of the transaction, once. The signer has a
    binding, and the signature verifies under its ML-DSA-65 key. A wrong
    signature is refused whether or not the rule is on.
-3. With `pq_signatures_required` on, every signer (fee payer included) that has
+3. A message that requests or confirms self-custody for a bound account, also
+   inside `x/authz` `MsgExec`, needs that account's own entry, whatever the
+   parameter says. Cancelling does not: it protects the account.
+4. With `pq_signatures_required` on, every signer (fee payer included) that has
    a binding and is not disclosed in `x/selfcustody` must have an entry.
 
 A fee *granter* signs nothing, and neither does an `x/authz` granter: the grant
-itself was a transaction of theirs.
+itself was a transaction of theirs. A grant made while the rule was off carries
+one signature and keeps working, so bound accounts' grants are listed before the
+second vote.
 
 Gas: 10 per byte as today (about 33,000), the binding's read (about 21,000) and
 a fixed 10,000 per verification. ML-DSA-65 verification measured 0.23 ms against
@@ -83,8 +93,8 @@ unbound, so their votes never depend on it.
 `ChainSigner` (`clients/sdk/src/signing.ts`) takes an optional co-signer: given
 the sign bytes, it answers an ML-DSA-65 signature, or null when the account has
 none to give. Pay and Jewels pass one built in the shared account code: it asks
-the chain once whether the account is bound, checks that the seed it holds is
-the bound one, and signs. If the account is not bound, or this device holds
+the chain before each transaction whether the account is bound, checks that the
+seed it holds is the bound one, and signs. If the account is not bound, or this device holds
 another seed, the transaction goes out as today and the chain decides.
 
 The explorer shows on a transaction that it carries a post-quantum signature.
@@ -95,7 +105,16 @@ The explorer shows on a transaction that it carries a post-quantum signature.
 2. Deploy Pay, Jewels and the explorer, only after the upgrade height: before it,
    the chain refuses the extension.
 3. Check on the live chain that bound accounts sign twice.
-4. The proposal that sets `pq_signatures_required` (the owner votes).
+4. The proposal that sets `pq_signatures_required` (the owner votes), once:
+   - the **Wallet** can sign twice, or sends such a person to Pay. A Wallet
+     account enrolled for protection and later opened in Pay by its email has
+     keys bound, and the Wallet (and the consoles that sign through it) holds
+     only the classic key: it would be refused;
+   - **an app offers the two self-custody steps**. Today none does, and the
+     command line cannot make the second signature, so a bound account could not
+     take the way out;
+   - bound accounts' authz grants, disclosures and pending requests are listed
+     and explained.
 
 ## What this does not cover
 
@@ -105,6 +124,6 @@ The explorer shows on a transaction that it carries a post-quantum signature.
   clears its binding. Enrolled accounts back the seed up.
 - An app tab from before the update is refused once the rule is on, until it
   reloads.
-- The Wallet app's and Pay's phrase accounts, and the server and operator keys:
-  they have no post-quantum keys.
+- Phrase accounts never opened by email in Pay or Jewels, and the server and
+  operator keys: they have no post-quantum keys.
 - Validators' consensus keys (ed25519), which wait on CometBFT.

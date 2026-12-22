@@ -75,7 +75,7 @@ test('an account that does not sign twice sends as before', async () => {
 
 test('the chain’s refusals say what to do', () => {
   const required = describeTxResult(27, 'yml1abc: this account has post-quantum keys bound, so its transactions need a post-quantum signature too');
-  assert.match(required.error!.nextStep!, /Reload/);
+  assert.match(required.error!.nextStep!, /reload/);
   const invalid = describeTxResult(28, 'yml1abc: the post-quantum signature does not verify: that is not a valid post-quantum signature of this transaction');
   assert.match(invalid.error!.message, /second signature/);
 });
