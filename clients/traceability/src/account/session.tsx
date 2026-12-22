@@ -23,6 +23,7 @@ import { takeHandoffKey } from '../../../shared/account/handoff.ts';
 import { addressOfPublicKey, compressedPublicKey } from '../../../sdk/src/jewel.ts';
 import { isCodeRefusal } from '../../../shared/account/signin.ts';
 import { depositResetCopy } from '../../../shared/account/reset.ts';
+import { pqCosigner } from '../../../shared/account/pqcosigner.ts';
 import {
   forgetPq, heldSecret, lookOnly, startFirstOpen, subscribePq, waitForFirstOpen, type PqContext,
 } from '../../../shared/account/pqstate.ts';
@@ -248,14 +249,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const submitWith = useCallback(async (messages: EncodeObject[], granter: string | null) => {
     const wallet = await withKey((k) => DirectSecp256k1Wallet.fromKey(signingKey(k).slice(), 'yml'));
     const signer = new ChainSigner(wallet, {
-      rpcUrl: RPC_ENDPOINT, chainId: CHAIN_ID, gasPrice: GAS_PRICE, ...(granter ? { feeGranter: granter } : {}),
+      rpcUrl: RPC_ENDPOINT, chainId: CHAIN_ID, gasPrice: GAS_PRICE, cosigner: pqCosigner(withSecret),
+      ...(granter ? { feeGranter: granter } : {}),
     });
     try {
       return await signer.submit(messages, '', JEWEL_GAS);
     } finally {
       signer.disconnect();
     }
-  }, [withKey]);
+  }, [withKey, withSecret]);
 
   const submitAsOwner = useCallback(async (messages: EncodeObject[]) => {
     const state = await ensureSponsored();

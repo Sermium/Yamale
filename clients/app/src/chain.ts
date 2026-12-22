@@ -7,6 +7,7 @@
  * application can do to somebody's money is a list you can read in a minute.
  */
 import { ChainSigner, translateError, type TranslatedError } from '@yamale/chain';
+import { pqCosigner } from '../../shared/account/pqcosigner.ts';
 import type { Signer } from './account.ts';
 import { MEMO_LIMIT } from './iso.ts';
 
@@ -43,6 +44,7 @@ function signerFor(account: Signer): ChainSigner {
     // Fees are paid by a grant, so the number a person sees leaving their
     // account is the number they sent.
     gasPrice: 0,
+    cosigner: pqCosigner((use) => account.withSecret(use)),
   });
 }
 

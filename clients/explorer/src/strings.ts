@@ -31,6 +31,10 @@
 import { register } from '../../sdk/src/i18n.ts';
 
 export const en = {
+  // --- a transaction's signatures ---------------------------------------------
+  'xp.tx.signatures': 'Signatures',
+  'xp.tx.signedTwice': 'classic and post-quantum',
+  'xp.tx.signedOnce': 'classic',
   // --- liveness -------------------------------------------------------------
   'xp.health.live': 'Live',
   'xp.health.slow': 'Late',
@@ -175,6 +179,10 @@ export const en = {
 };
 
 export const fr: typeof en = {
+  // --- a transaction's signatures ---------------------------------------------
+  'xp.tx.signatures': 'Signatures',
+  'xp.tx.signedTwice': 'classique et post-quantique',
+  'xp.tx.signedOnce': 'classique',
   'xp.health.live': 'En marche',
   'xp.health.slow': 'En retard',
   'xp.health.stopped': 'Arrêtée',
@@ -310,6 +318,10 @@ export const fr: typeof en = {
 };
 
 export const ar: typeof en = {
+  // --- a transaction's signatures ---------------------------------------------
+  'xp.tx.signatures': 'التوقيعات',
+  'xp.tx.signedTwice': 'تقليدي وما بعد الكمّي',
+  'xp.tx.signedOnce': 'تقليدي',
   'xp.health.live': 'تعمل',
   'xp.health.slow': 'متأخّرة',
   'xp.health.stopped': 'متوقّفة',
@@ -445,6 +457,10 @@ export const ar: typeof en = {
 };
 
 export const pt: typeof en = {
+  // --- a transaction's signatures ---------------------------------------------
+  'xp.tx.signatures': 'Assinaturas',
+  'xp.tx.signedTwice': 'clássica e pós-quântica',
+  'xp.tx.signedOnce': 'clássica',
   'xp.health.live': 'Ativa',
   'xp.health.slow': 'Atrasada',
   'xp.health.stopped': 'Parada',
@@ -580,6 +596,10 @@ export const pt: typeof en = {
 };
 
 export const sw: typeof en = {
+  // --- a transaction's signatures ---------------------------------------------
+  'xp.tx.signatures': 'Sahihi',
+  'xp.tx.signedTwice': 'ya kawaida na ya baada ya kwantamu',
+  'xp.tx.signedOnce': 'ya kawaida',
   'xp.health.live': 'Inaendelea',
   'xp.health.slow': 'Imechelewa',
   'xp.health.stopped': 'Imesimama',

@@ -179,6 +179,8 @@ function ExpertTransaction({ tx }: { tx: Transaction }) {
           </dd>
           <dt>{t('col.memo')}</dt>
           <dd>{tx.memo || <span className="faint">none</span>}</dd>
+          <dt>{t('xp.tx.signatures')}</dt>
+          <dd>{t(tx.pqSigners.length > 0 ? 'xp.tx.signedTwice' : 'xp.tx.signedOnce')}</dd>
           <dt>{t('col.messages')}</dt>
           <dd>{tx.messages.length}</dd>
         </dl>

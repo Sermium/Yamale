@@ -46,6 +46,8 @@ test('nothing was left in English by copy-paste', () => {
     // something else to satisfy this test would ship a worse French label than
     // the correct one.
     'xp.kpi.transactions',
+    // So is "Signatures".
+    'xp.tx.signatures',
   ]);
 
   for (const [locale, catalogue] of Object.entries(CATALOGUES)) {
