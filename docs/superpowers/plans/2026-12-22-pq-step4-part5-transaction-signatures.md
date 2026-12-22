@@ -8,10 +8,10 @@ Spec: `docs/superpowers/specs/2026-12-22-pq-step4-part5-transaction-signatures-d
 
 **Exact values:** type URL `/blockchain.alias.v1.PQTxSignatures`; context `yamale/tx/v1`; `PQTxSigGas = 10000`; errors 27 and 28; param `pq_signatures_required` (field 3); event `pq_tx_signature` {signer}; upgrade `pq-tx-signatures`; client gas margin `PQ_TX_GAS = 100_000`.
 
-- [ ] **Task 1, protos.** `proto/blockchain/alias/v1/pq_tx_signature.proto`, `params.proto`; generate Go and TypeScript; register the extension in `codec.go`.
-- [ ] **Task 2, the check.** `pqsig.TxContext`; `x/alias/types/pq_tx_signature.go` (split the body, build the sign bytes); `x/alias/ante` decorator; wire it in `app/ante.go`. Tests: optional and required, wrong signature, stripped, replayed on another sequence or chain, duplicate, not last, unknown signer, unbound, disclosed, two signers, simulate, recheck, gas; and a full ante chain test on real encoded transactions.
-- [ ] **Task 3, upgrade.** `pq-tx-signatures` in `app/upgrades.go` with its test; reference docs.
-- [ ] **Task 4, SDK.** Co-signer in `ChainSigner`; a vector proves Go verifies what the SDK signs.
-- [ ] **Task 5, apps.** Shared co-signer; Pay, Jewels; the explorer's line, in five languages.
-- [ ] **Task 6, local chain.** Both signatures, the rule on, refusals, self-custody exit, against a real node.
+- [x] **Task 1, protos.** `proto/blockchain/alias/v1/pq_tx_signature.proto`, `params.proto`; generate Go and TypeScript; register the extension in `codec.go`.
+- [x] **Task 2, the check.** `pqsig.TxContext`; `x/alias/types/pq_tx_signature.go` (split the body, build the sign bytes); `x/alias/ante` decorator; wire it in `app/ante.go`. Tests: optional and required, wrong signature, stripped, replayed on another sequence or chain, duplicate, not last, unknown signer, unbound, disclosed, two signers, simulate, recheck, gas; and a full ante chain test on real encoded transactions.
+- [x] **Task 3, upgrade.** `pq-tx-signatures` in `app/upgrades.go` with its test; reference docs.
+- [x] **Task 4, SDK.** Co-signer in `ChainSigner`; a vector proves Go verifies what the SDK signs.
+- [x] **Task 5, apps.** Shared co-signer; Pay, Jewels; the explorer's line, in five languages.
+- [x] **Task 6, local chain.** Both signatures, the rule on, refusals, self-custody exit, against a real node.
 - [ ] **Task 7, rollout** (needs the owner's votes): upgrade; apps after the height; live check; the required proposal.

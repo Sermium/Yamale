@@ -51,6 +51,11 @@ export interface Params {
    * through x/selfcustody, whose holder has taken the key to software that
    * knows only the first signature.
    *
+   * The steps that lead there, x/selfcustody's RequestDisclosure and
+   * ConfirmDisclosure, need a bound account's second signature even while this
+   * is off: a disclosure is permanent, and a stolen first key must not be able
+   * to make one before the rule starts.
+   *
    * MsgUpdateParams replaces every parameter. A proposal that changes
    * something else here must repeat this value, or it turns the rule off.
    */
