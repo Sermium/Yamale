@@ -625,6 +625,27 @@ First write wins. Once an address has a binding, only governance can clear it, b
 | `mldsa65_signature` | bytes | mldsa65_signature is 3,309 bytes over the same message, made by the ML-DSA-65 key named above. It proves that whoever holds the secp256k1 key also holds the post-quantum one, rather than having been handed it. |
 | `bound_height` | int64 | bound_height is the block at which the binding was written. It is set by the chain and ignored in a message. |
 
+### PQTxSignature
+
+PQTxSignature is one signer's post-quantum signature of a transaction.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `signer` | string | signer is the account that signed. It must be one of the transaction's own signers, and named once. |
+| `mldsa65_signature` | bytes | mldsa65_signature is the ML-DSA-65 signature (FIPS 204, 3,309 bytes) by the key bound to the signer, with the context string "yamale/tx/v1". |
+
+### PQTxSignatures
+
+PQTxSignatures carries the post-quantum signatures of a transaction, in the transaction body's extension_options.
+
+It must be the last field of the body and appear once. Each signature is over the protobuf SignDoc of the same transaction without this extension: the body bytes that precede it, the auth info bytes, the chain id and the signer's account number. The secp256k1 signature is made afterwards, over the whole body, so this extension cannot be removed or replaced in transit.
+
+It is a critical extension on purpose. A node that does not know it refuses the transaction, rather than accepting it with its second signature unread.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `signatures` | repeated PQTxSignature | signatures holds one entry for each signer that has post-quantum keys bound. A signer without a binding has no entry; naming one refuses the transaction. |
+
 ### PayloadReader
 
 PayloadReader is one account entitled to open a country's payment payloads, and the reason it is entitled.
@@ -734,6 +755,8 @@ Every way a transaction to this module can be rejected.
 | 24 | `ErrPQBindingExists` | this address already has post-quantum keys bound; only governance can clear them |
 | 25 | `ErrPQBindingNotFound` | this address has no post-quantum keys bound |
 | 26 | `ErrPQBindingInvalid` | that is not a valid post-quantum binding for the signer |
+| 27 | `ErrPQSignatureRequired` | this account has post-quantum keys bound, so its transactions need a post-quantum signature too |
+| 28 | `ErrPQSignatureInvalid` | that is not a valid post-quantum signature of this transaction |
 | 3 | `ErrNotRegistered` | this account holds no identifier |
 | 4 | `ErrNotFound` | no account holds that identifier |
 | 5 | `ErrMalformedID` | that is not a well-formed identifier |

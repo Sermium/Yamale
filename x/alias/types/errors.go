@@ -123,4 +123,16 @@ var (
 	// wrapped text says which.
 	ErrPQBindingInvalid = sdkerrors.Register(ModuleName, 26,
 		"that is not a valid post-quantum binding for the signer")
+	// Raised when an account that has bound post-quantum keys sends a
+	// transaction with its secp256k1 signature alone while governance requires
+	// both. A code of its own, because the remedy is the app's: sign again with
+	// both keys, or reload an app from before the rule.
+	ErrPQSignatureRequired = sdkerrors.Register(ModuleName, 27,
+		"this account has post-quantum keys bound, so its transactions need a post-quantum signature too")
+	// Raised for any post-quantum transaction signature the chain could not
+	// accept: one that does not verify, names an account that did not sign or
+	// has no keys bound, or is not where it must be in the body. The wrapped
+	// text says which.
+	ErrPQSignatureInvalid = sdkerrors.Register(ModuleName, 28,
+		"that is not a valid post-quantum signature of this transaction")
 )

@@ -5,6 +5,7 @@ import (
 	cdctypes "github.com/cosmos/cosmos-sdk/codec/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/msgservice"
+	txtypes "github.com/cosmos/cosmos-sdk/types/tx"
 )
 
 // RegisterInterfaces registers the module's messages with the interface
@@ -31,6 +32,9 @@ func RegisterInterfaces(registry cdctypes.InterfaceRegistry) {
 		&MsgBindPQKeys{},
 		&MsgClearPQBinding{},
 	)
+	// The extension a transaction's post-quantum signatures travel in. Without
+	// this the node could not decode, or print, a transaction carrying one.
+	registry.RegisterImplementations((*txtypes.TxExtensionOptionI)(nil), &PQTxSignatures{})
 	msgservice.RegisterMsgServiceDesc(registry, &_Msg_serviceDesc)
 }
 

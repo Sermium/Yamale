@@ -1,0 +1,42 @@
+syntax = "proto3";
+
+package blockchain.alias.v1;
+
+import "amino/amino.proto";
+import "cosmos_proto/cosmos.proto";
+import "gogoproto/gogo.proto";
+
+option go_package = "yamale/blockchain/x/alias/types";
+
+// PQTxSignatures carries the post-quantum signatures of a transaction, in the
+// transaction body's extension_options.
+//
+// It must be the last field of the body and appear once. Each signature is over
+// the protobuf SignDoc of the same transaction without this extension: the body
+// bytes that precede it, the auth info bytes, the chain id and the signer's
+// account number. The secp256k1 signature is made afterwards, over the whole
+// body, so this extension cannot be removed or replaced in transit.
+//
+// It is a critical extension on purpose. A node that does not know it refuses
+// the transaction, rather than accepting it with its second signature unread.
+message PQTxSignatures {
+  option (amino.name) = "blockchain/x/alias/PQTxSignatures";
+
+  // signatures holds one entry for each signer that has post-quantum keys bound.
+  // A signer without a binding has no entry; naming one refuses the transaction.
+  repeated PQTxSignature signatures = 1 [
+    (gogoproto.nullable) = false,
+    (amino.dont_omitempty) = true
+  ];
+}
+
+// PQTxSignature is one signer's post-quantum signature of a transaction.
+message PQTxSignature {
+  // signer is the account that signed. It must be one of the transaction's own
+  // signers, and named once.
+  string signer = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+
+  // mldsa65_signature is the ML-DSA-65 signature (FIPS 204, 3,309 bytes) by the
+  // key bound to the signer, with the context string "yamale/tx/v1".
+  bytes mldsa65_signature = 2;
+}

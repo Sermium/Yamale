@@ -43,4 +43,18 @@ message Params {
   // enough to be unguessable; above sixteen nobody can read it aloud, which
   // defeats the point of the module.
   uint32 payload_length = 1;
+
+  // pq_signatures_required makes an account that has bound post-quantum keys
+  // (BindPQKeys) sign every transaction twice: with its secp256k1 key and with
+  // the bound ML-DSA-65 key, carried as PQTxSignatures.
+  //
+  // Off, the second signature is optional, and refused if it is wrong. On, a
+  // bound account's transaction without it is refused. Two kinds of account are
+  // never asked: one that has bound nothing, and one whose key was handed over
+  // through x/selfcustody, whose holder has taken the key to software that
+  // knows only the first signature.
+  //
+  // MsgUpdateParams replaces every parameter. A proposal that changes
+  // something else here must repeat this value, or it turns the rule off.
+  bool pq_signatures_required = 3;
 }

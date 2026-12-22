@@ -40,16 +40,34 @@ export interface Params {
    * defeats the point of the module.
    */
   payloadLength: number;
+  /**
+   * pq_signatures_required makes an account that has bound post-quantum keys
+   * (BindPQKeys) sign every transaction twice: with its secp256k1 key and with
+   * the bound ML-DSA-65 key, carried as PQTxSignatures.
+   *
+   * Off, the second signature is optional, and refused if it is wrong. On, a
+   * bound account's transaction without it is refused. Two kinds of account are
+   * never asked: one that has bound nothing, and one whose key was handed over
+   * through x/selfcustody, whose holder has taken the key to software that
+   * knows only the first signature.
+   *
+   * MsgUpdateParams replaces every parameter. A proposal that changes
+   * something else here must repeat this value, or it turns the rule off.
+   */
+  pqSignaturesRequired: boolean;
 }
 
 function createBaseParams(): Params {
-  return { payloadLength: 0 };
+  return { payloadLength: 0, pqSignaturesRequired: false };
 }
 
 export const Params = {
   encode(message: Params, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
     if (message.payloadLength !== 0) {
       writer.uint32(8).uint32(message.payloadLength);
+    }
+    if (message.pqSignaturesRequired !== false) {
+      writer.uint32(24).bool(message.pqSignaturesRequired);
     }
     return writer;
   },
@@ -68,6 +86,13 @@ export const Params = {
 
           message.payloadLength = reader.uint32();
           continue;
+        case 3:
+          if (tag !== 24) {
+            break;
+          }
+
+          message.pqSignaturesRequired = reader.bool();
+          continue;
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -78,13 +103,21 @@ export const Params = {
   },
 
   fromJSON(object: any): Params {
-    return { payloadLength: isSet(object.payloadLength) ? globalThis.Number(object.payloadLength) : 0 };
+    return {
+      payloadLength: isSet(object.payloadLength) ? globalThis.Number(object.payloadLength) : 0,
+      pqSignaturesRequired: isSet(object.pqSignaturesRequired)
+        ? globalThis.Boolean(object.pqSignaturesRequired)
+        : false,
+    };
   },
 
   toJSON(message: Params): unknown {
     const obj: any = {};
     if (message.payloadLength !== 0) {
       obj.payloadLength = Math.round(message.payloadLength);
+    }
+    if (message.pqSignaturesRequired !== false) {
+      obj.pqSignaturesRequired = message.pqSignaturesRequired;
     }
     return obj;
   },
@@ -95,6 +128,7 @@ export const Params = {
   fromPartial(object: DeepPartial<Params>): Params {
     const message = createBaseParams();
     message.payloadLength = object.payloadLength ?? 0;
+    message.pqSignaturesRequired = object.pqSignaturesRequired ?? false;
     return message;
   },
 };

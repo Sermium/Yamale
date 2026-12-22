@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -463,6 +464,47 @@ var upgrades = slices.Concat([]Upgrade{
 				"messages", "MsgBindPQKeys (the account binds once; the same keys again succeed) and "+
 					"MsgClearPQBinding (governance only)",
 				"existing", fmt.Sprintf("%d stored binding(s) verified", bindings),
+			)
+			return vm, nil
+		},
+	},
+	{
+		// Post-quantum step 4, part five: a transaction may carry a second,
+		// post-quantum signature, and governance may require it.
+		//
+		// The ante chain accepts one transaction extension, PQTxSignatures, and
+		// verifies each signature in it against the key its signer bound on
+		// chain (pq-bindings). x/alias gains the parameter
+		// pq_signatures_required, off, which governance turns on once the apps
+		// sign twice. An old binary refuses the extension, so a transaction
+		// carrying one would split the two, which is what the halt is for.
+		//
+		// NO STORE UPGRADE and NO CONSENSUS VERSION BUMP. The parameter is a new
+		// field of a record that exists, and a record written without it reads
+		// as off.
+		//
+		// The handler makes sure of that rather than assuming it. A chain that
+		// came out of this upgrade with the rule on would refuse every bound
+		// account at once, before any app knew how to sign for it.
+		//
+		// Shipped on its own by the owner's decision of 2026-12-22.
+		Name: "pq-tx-signatures",
+		Handler: func(ctx sdk.Context, app *App, fromVM module.VersionMap) (module.VersionMap, error) {
+			vm, err := app.ModuleManager.RunMigrations(ctx, app.Configurator(), fromVM)
+			if err != nil {
+				return nil, err
+			}
+			required, err := app.AliasKeeper.PQSignaturesRequired(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("pq-tx-signatures upgrade refused while reading x/alias's parameters: %w", err)
+			}
+			if required {
+				return nil, errors.New("pq-tx-signatures upgrade refused: pq_signatures_required is already on, and no app can sign for it yet")
+			}
+			ctx.Logger().Info(
+				"a transaction can now carry a post-quantum signature beside each secp256k1 one",
+				"extension", aliastypes.PQTxSignaturesTypeURL,
+				"required", "no: governance turns it on with x/alias's pq_signatures_required",
 			)
 			return vm, nil
 		},

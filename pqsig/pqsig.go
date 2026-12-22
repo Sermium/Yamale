@@ -30,6 +30,7 @@ const (
 	BindingContext   = "yamale/pq-binding/v1"
 	RequestContext   = "yamale-traceability/v1"
 	CustodianContext = "yamale/custodian/v1"
+	TxContext        = "yamale/tx/v1"
 )
 
 var (

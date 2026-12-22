@@ -362,3 +362,29 @@ func TestPQBindingsUpgradeRefusesABindingThatDoesNotVerify(t *testing.T) {
 	require.Contains(t, err.Error(), rec.Address)
 	require.Contains(t, err.Error(), "failed verification", "a halt log must say the binding failed verification")
 }
+
+// pq-tx-signatures moves nothing. Its handler's one job is to be sure the rule
+// comes out off, because on it would refuse every bound account at once.
+func TestPQTxSignaturesUpgradeLeavesTheRuleOff(t *testing.T) {
+	u := findUpgrade(t, "pq-tx-signatures")
+	require.Empty(t, u.StoreUpgrades.Added)
+	require.Empty(t, u.StoreUpgrades.Deleted)
+
+	app := newUpgradeTestApp(t)
+	ctx := app.NewUncachedContext(false, cmtproto.Header{Height: 1})
+	// The record a chain from before this upgrade holds: field 1 alone.
+	var old aliastypes.Params
+	require.NoError(t, old.Unmarshal([]byte{0x08, 0x08}))
+	require.Equal(t, aliastypes.DefaultParams(), old)
+	require.NoError(t, app.AliasKeeper.Params.Set(ctx, old))
+	_, err := u.Handler(ctx, app, app.ModuleManager.GetVersionMap())
+	require.NoError(t, err)
+	required, err := app.AliasKeeper.PQSignaturesRequired(ctx)
+	require.NoError(t, err)
+	require.False(t, required)
+
+	old.PqSignaturesRequired = true
+	require.NoError(t, app.AliasKeeper.Params.Set(ctx, old))
+	_, err = u.Handler(ctx, app, app.ModuleManager.GetVersionMap())
+	require.ErrorContains(t, err, "pq_signatures_required")
+}

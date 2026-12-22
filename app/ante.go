@@ -6,6 +6,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authante "github.com/cosmos/cosmos-sdk/x/auth/ante"
 
+	aliasante "yamale/blockchain/x/alias/ante"
 	constitutionante "yamale/blockchain/x/constitution/ante"
 	validatorgovante "yamale/blockchain/x/validatorgov/ante"
 )
@@ -19,7 +20,7 @@ import (
 func newAnteHandler(app *App) (sdk.AnteHandler, error) {
 	decorators := slices.Concat([]sdk.AnteDecorator{
 		authante.NewSetUpContextDecorator(), // outermost decorator, must run first
-		authante.NewExtensionOptionsDecorator(nil),
+		authante.NewExtensionOptionsDecorator(aliasante.AcceptsExtension),
 		authante.NewValidateBasicDecorator(),
 		authante.NewTxTimeoutHeightDecorator(),
 		authante.NewValidateMemoDecorator(app.AuthKeeper),
@@ -34,6 +35,9 @@ func newAnteHandler(app *App) (sdk.AnteHandler, error) {
 		authante.NewValidateSigCountDecorator(app.AuthKeeper),
 		authante.NewSigGasConsumeDecorator(app.AuthKeeper, authante.DefaultSigVerificationGasConsumer),
 		authante.NewSigVerificationDecorator(app.AuthKeeper, app.txConfig.SignModeHandler()),
+		// A bound account's second signature. Directly after the first ones are
+		// verified, so that nobody can make a node verify it for free.
+		aliasante.NewPQSignatureDecorator(app.AuthKeeper, app.AliasKeeper, app.SelfCustodyKeeper),
 		authante.NewIncrementSequenceDecorator(app.AuthKeeper),
 		// Both validatorgov decorators must run after SigVerificationDecorator.
 		// The veto one especially: it treats a signature by a validator's
