@@ -134,7 +134,8 @@ test('an app asks with a one-time X-Wing key, and gets a version 2 box', () => {
   const seed = Uint8Array.from(Buffer.from(session.map.get('yamale.handoff2.' + state)!, 'hex'));
   assert.deepEqual(xwingPublicKey(seed), fromBase64Url(kem));
   const req = readHandoffRequest(url.search);
-  assert.ok(req && req !== 'invalid' && req.appKey.v === 2);
+  assert.ok(req && req !== 'invalid');
+  assert.deepEqual(req.appKey, fromBase64Url(kem));
   const box = fromBase64Url(new URLSearchParams(sealForApp(account, req.appKey, PAY, state)).get('yamale-handoff')!);
   assert.equal(box[0], 2);
   assert.equal(box.length, 1 + 1120 + 12 + JSON.stringify({ v: 1, account }).length + 16);
@@ -150,33 +151,25 @@ test('a version 2 box opens only with the seed of the tab that asked', () => {
   assert.equal(receiveHandoff('#' + fragment, PAY, session, memory()).outcome, 'imported');
 });
 
-test('the accounts page still answers a tab that sent the old pk form (decision C)', () => {
+test('the old pk form is refused, and a version 1 key left in a tab opens nothing', () => {
   const session = memory();
   const priv = new Uint8Array(32).fill(5);
   const state = 'ab'.repeat(16);
   session.setItem('yamale.handoff.' + state, toHex(priv));
   const q = new URLSearchParams({ pk: toBase64Url(secp256k1.getPublicKey(priv, true)), state, return: `${PAY}/app/` });
-  const req = readHandoffRequest('?' + q);
-  assert.ok(req && req !== 'invalid' && req.appKey.v === 1);
-  const out = receiveHandoff('#' + sealForApp(account, req.appKey, req.origin, req.state), PAY, session, memory());
-  assert.equal(out.outcome, 'imported');
-  assert.equal(session.map.size, 0, 'the one-time key is gone');
+  assert.equal(readHandoffRequest('?' + q), 'invalid');
+  const { appKey } = start(memory());
+  assert.equal(receiveHandoff('#' + sealForApp(account, appKey, PAY, state), PAY, session, memory()).outcome, 'failed');
 });
 
-test('a request with both forms, neither, or an unusable key is refused', () => {
+test('a request without a key, or with an unusable one, is refused', () => {
   const url = new URL(handoffUrl(`${PAY}/app/`, memory()));
   const kem = url.searchParams.get('kem')!;
   const state = url.searchParams.get('state')!;
   const ret = url.searchParams.get('return')!;
   const ask = (p: Record<string, string>) => readHandoffRequest('?' + new URLSearchParams(p));
-  assert.equal(ask({ kem, pk: toBase64Url(secp256k1.getPublicKey(new Uint8Array(32).fill(5), true)), state, return: ret }), 'invalid');
   assert.equal(ask({ state, return: ret }), 'invalid');
   assert.equal(ask({ kem: kem.slice(0, -8), state, return: ret }), 'invalid');
-  assert.equal(ask({ pk: 'AAAA', state, return: ret }), 'invalid');
-  // 33 bytes, but not a point on the curve (x is not below the field prime).
-  const notPoint = new Uint8Array(33).fill(0xff);
-  notPoint[0] = 2;
-  assert.equal(ask({ pk: toBase64Url(notPoint), state, return: ret }), 'invalid');
   // The X25519 half replaced by the low-order point u = 1.
   const lowOrder = fromBase64Url(kem);
   const u1 = new Uint8Array(32);

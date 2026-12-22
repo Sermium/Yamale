@@ -199,7 +199,7 @@ step 4" are kept as the record of what was approved, and are not built.
     (`pk`) and the new form. Tabs still running an old app bundle therefore keep
     working. Apps send only the new form once the accounts page understands it. The `pk`
     form is removed in the first accounts-page release after the new app bundles
-    have been live for a week.
+    have been live for a week. Removed from the code on 2026-12-22.
 - **Deployment** of the accounts page, plus the rebuilt Pay and Jewels bundles,
   is a separate step that needs the owner's approval. This step changes nothing
   in the traceability API or the traceability app. None of it touches

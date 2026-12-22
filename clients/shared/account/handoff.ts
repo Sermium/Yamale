@@ -25,7 +25,7 @@
  *      the one-time key. A copied URL or the browser history yields a box only
  *      that tab could open, holding a sealed account.
  *
- * Box, version 2 (what every app now asks for): the app's one-time key is an
+ * Box, version 2: the app's one-time key is an
  * X-Wing seed (ML-KEM-768 + X25519) and its 1,216-byte public key travels in
  * the query as `kem`. The box is 0x02, the KEM ciphertext (1,120), a nonce (12)
  * and ChaCha20-Poly1305 of the JSON account with the version byte as
@@ -33,14 +33,10 @@
  * "yamale-accounts/handoff/v2:<origin>:<state>" || 0x00 || kem_ciphertext ||
  * the one-time public key.
  *
- * Box, version 1 (still sealed and opened, for tabs running an older bundle,
- * decision C): an ephemeral secp256k1 key (33 bytes), nonce (12),
- * ChaCha20-Poly1305 of the JSON account, keyed by HKDF-SHA256 over the ECDH
- * secret and bound to the returning origin and the state; the app's key
- * travels as `pk`.
+ * Version 1 (a secp256k1 one-time key, sent as `pk`) was dropped on 2026-12-22,
+ * after the apps had sent only `kem` for a week (decision C).
  */
 
-import { secp256k1 } from '@noble/curves/secp256k1';
 import { chacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { hkdf } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';
@@ -61,11 +57,9 @@ export const APPS: Record<string, string> = {
   'https://wallet.yamaletech.com': 'Yamale Wallet',
 };
 
-const SESSION_PREFIX = 'yamale.handoff.';
-/** Version 2's one-time seed has its own prefix, so a tab that began on an older bundle still opens its version 1 box. */
-const SESSION_PREFIX_V2 = 'yamale.handoff2.';
+/** The app's one-time seed, in session storage under the request's state. */
+const SESSION_PREFIX = 'yamale.handoff2.';
 const utf8 = new TextEncoder();
-const info = (origin: string, state: string) => utf8.encode(`yamale-accounts/handoff/v1:${origin}:${state}`);
 
 const BOX_V2 = 0x02;
 const NONCE = 12;
@@ -83,10 +77,13 @@ function concat(...parts: Uint8Array[]): Uint8Array {
   return out;
 }
 
-/** The app's one-time public key, in the form its request carried. */
-export type AppKey = { v: 1; pk: Uint8Array } | { v: 2; kem: Uint8Array };
-
-export interface HandoffRequest { appKey: AppKey; state: string; returnUrl: string; origin: string }
+export interface HandoffRequest {
+  /** The asking app's one-time X-Wing public key. */
+  appKey: Uint8Array;
+  state: string;
+  returnUrl: string;
+  origin: string;
+}
 
 /** The origin of a return address, if it is a Yamale app; null otherwise. */
 export function appOrigin(returnUrl: string, apps: Record<string, string> = APPS): string | null {
@@ -125,44 +122,21 @@ function decoded(s: string): Uint8Array | null {
   }
 }
 
-/** True when the bytes are a valid compressed secp256k1 point. */
-function validPoint(bytes: Uint8Array): boolean {
-  try {
-    secp256k1.ProjectivePoint.fromHex(bytes);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * On the accounts page: what the asking app sent, if it is a Yamale app and its
- * key is usable; 'invalid' otherwise; null when nothing was asked. Both forms
- * are read (decision C): `kem`, the X-Wing key every current app sends, and
- * `pk`, the secp256k1 key of a tab still running an older bundle. A request
- * carrying both is refused only to remove any doubt about which key to seal to:
- * someone controlling the link can send `pk` alone, but gains nothing, since they
- * hold the private key they put in it and the box goes to the app's own fragment.
+ * key (`kem`, an X-Wing public key) is usable; 'invalid' otherwise; null when
+ * nothing was asked. The old `pk` form has no `kem`, so it is 'invalid'.
  */
 export function readHandoffRequest(search: string, apps: Record<string, string> = APPS): HandoffRequest | 'invalid' | null {
   const q = new URLSearchParams(search);
   const kem = q.get('kem');
-  const pk = q.get('pk');
   const state = q.get('state');
   const returnUrl = q.get('return');
-  if (kem === null && pk === null && state === null && returnUrl === null) return null;
+  if (kem === null && state === null && returnUrl === null) return null;
   const origin = returnUrl ? appOrigin(returnUrl, apps) : null;
-  if (!state || !returnUrl || !origin || !/^[0-9a-f]{32}$/.test(state)) return 'invalid';
-  if ((kem === null) === (pk === null)) return 'invalid';
-  let appKey: AppKey | null = null;
-  if (kem !== null) {
-    const k = decoded(kem);
-    if (k && usableXWingKey(k)) appKey = { v: 2, kem: k };
-  } else {
-    const k = decoded(pk!);
-    if (k && k.length === 33 && validPoint(k)) appKey = { v: 1, pk: k };
-  }
-  return appKey ? { appKey, state, returnUrl, origin } : 'invalid';
+  if (kem === null || !state || !returnUrl || !origin || !/^[0-9a-f]{32}$/.test(state)) return 'invalid';
+  const appKey = decoded(kem);
+  return appKey && usableXWingKey(appKey) ? { appKey, state, returnUrl, origin } : 'invalid';
 }
 
 function sealV2(plain: Uint8Array, appKey: Uint8Array, origin: string, state: string,
@@ -187,31 +161,6 @@ function openV2(box: Uint8Array, seed: Uint8Array, origin: string, state: string
   }
 }
 
-function seal(plain: Uint8Array, recipient: Uint8Array, origin: string, state: string,
-  random: (n: number) => Uint8Array): Uint8Array {
-  const eph = random(32);
-  const epk = secp256k1.getPublicKey(eph, true);
-  const key = hkdf(sha256, secp256k1.getSharedSecret(eph, recipient, true).slice(1), epk, info(origin, state), 32);
-  const nonce = random(12);
-  const ct = chacha20poly1305(key, nonce, epk).encrypt(plain);
-  const out = new Uint8Array(45 + ct.length);
-  out.set(epk, 0);
-  out.set(nonce, 33);
-  out.set(ct, 45);
-  return out;
-}
-
-function open(box: Uint8Array, privateKey: Uint8Array, origin: string, state: string): Uint8Array | null {
-  if (box.length < 45 + 16) return null;
-  try {
-    const epk = box.slice(0, 33);
-    const key = hkdf(sha256, secp256k1.getSharedSecret(privateKey, epk, true).slice(1), epk, info(origin, state), 32);
-    return chacha20poly1305(key, box.slice(33, 45), epk).decrypt(box.slice(45));
-  } catch {
-    return null;
-  }
-}
-
 const defaultRandom = (n: number) => crypto.getRandomValues(new Uint8Array(n));
 
 /** Whether an opened account secret, of either version (accountsecret.ts), is this address's. */
@@ -225,14 +174,14 @@ function secretOpens(secret: Uint8Array, address: string): boolean {
 
 /**
  * On the accounts page: the account sealed for the app that asked, as a
- * fragment, in the box version the app's request asked for. The payload's own
- * `v` stays 1: what it holds did not change, the box around it did.
+ * fragment. The payload's own `v` is 1: it numbers what the box holds, not the
+ * box, which is version 2.
  */
-export function sealForApp(account: StoredAccount, appKey: AppKey, origin: string, state: string,
+export function sealForApp(account: StoredAccount, appKey: Uint8Array, origin: string, state: string,
   random: (n: number) => Uint8Array = defaultRandom, openKey: Uint8Array | null = null): string {
   const payload = { v: 1, account, ...(openKey ? { key: toHex(openKey) } : {}) };
   const plain = utf8.encode(JSON.stringify(payload));
-  const box = appKey.v === 2 ? sealV2(plain, appKey.kem, origin, state, random) : seal(plain, appKey.pk, origin, state, random);
+  const box = sealV2(plain, appKey, origin, state, random);
   return `yamale-handoff=${toBase64Url(box)}&state=${encodeURIComponent(state)}`;
 }
 
@@ -241,7 +190,7 @@ export function handoffUrl(returnUrl: string, session: KeyStore = globalThis.ses
   random: (n: number) => Uint8Array = defaultRandom): string {
   const seed = random(XWING_SEED_BYTES);
   const state = toHex(random(16));
-  session.setItem(SESSION_PREFIX_V2 + state, toHex(seed));
+  session.setItem(SESSION_PREFIX + state, toHex(seed));
   const q = new URLSearchParams({
     kem: toBase64Url(xwingPublicKey(seed)),
     state,
@@ -263,16 +212,10 @@ export function receiveHandoff(hash: string, origin: string, session: KeyStore =
   const boxed = params.get('yamale-handoff');
   const state = params.get('state');
   if (!boxed || !state) return { outcome: 'none' };
-  // A seed under the version 2 prefix opens a version 2 box; a key under the
-  // old prefix is a hand-off an older bundle of this app started, and its
-  // version 1 box still opens.
-  const seedHex = session.getItem(SESSION_PREFIX_V2 + state);
-  const privHex = session.getItem(SESSION_PREFIX + state);
-  session.removeItem(SESSION_PREFIX_V2 + state);
+  const seedHex = session.getItem(SESSION_PREFIX + state);
   session.removeItem(SESSION_PREFIX + state);
-  if (!seedHex && !privHex) return { outcome: 'failed' };
-  const box = fromBase64Url(boxed);
-  const plain = seedHex ? openV2(box, fromHex(seedHex), origin, state) : open(box, fromHex(privHex!), origin, state);
+  if (!seedHex) return { outcome: 'failed' };
+  const plain = openV2(fromBase64Url(boxed), fromHex(seedHex), origin, state);
   if (!plain) return { outcome: 'failed' };
   let account: StoredAccount;
   let key: Uint8Array | undefined;
