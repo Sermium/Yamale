@@ -10,6 +10,9 @@
 
 import type { EncodeObject } from '@cosmjs/proto-signing';
 
+import { abciQuery, decoded, type Outcome } from './abci.ts';
+import { QueryPQBindingRequest, QueryPQBindingResponse } from './generated/blockchain/alias/v1/query.ts';
+import { toBase64 } from './jewel.ts';
 import type { Binding } from './pqbinding.ts';
 
 /**
@@ -78,3 +81,22 @@ export async function readChainBinding(
   };
 }
 
+
+/**
+ * The binding the chain holds for an address, over the node's RPC, which is
+ * where a transaction is about to go; null when it holds none. The public
+ * gateways do not serve every REST path to a browser, and every app has the RPC.
+ */
+export async function readBoundKeys(address: string): Promise<Outcome<Binding | null>> {
+  const out = await abciQuery('/blockchain.alias.v1.Query/PQBinding',
+    QueryPQBindingRequest.encode(QueryPQBindingRequest.fromPartial({ address })).finish());
+  if (!out.ok) return out.reason === 'not-found' || /no post-quantum/i.test(out.detail) ? { ok: true, height: 0, value: null } : out;
+  const d = decoded(out, (b) => QueryPQBindingResponse.decode(b));
+  if (!d.ok) return d;
+  const b = d.value.binding;
+  return { ok: true, height: d.height, value: b ? {
+    address: b.address, secp256k1_public_key: toBase64(b.secp256k1PublicKey), xwing_public_key: toBase64(b.xwingPublicKey),
+    mldsa65_public_key: toBase64(b.mldsa65PublicKey), secp256k1_signature: toBase64(b.secp256k1Signature),
+    mldsa65_signature: toBase64(b.mldsa65Signature),
+  } : null };
+}

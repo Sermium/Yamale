@@ -14,14 +14,18 @@
  * did with it.
  */
 
+import { fromBase64, toBase64 } from '@cosmjs/encoding';
 import { SigningStargateClient, type DeliverTxResponse, type StdFee } from '@cosmjs/stargate';
-import type { OfflineSigner } from '@cosmjs/proto-signing';
+import {
+  encodePubkey, isOfflineDirectSigner, makeAuthInfoBytes, makeSignBytes, makeSignDoc, type OfflineSigner,
+} from '@cosmjs/proto-signing';
 
 import { chainRegistry } from './registry.ts';
 import { BasicAllowance } from './generated/cosmos/feegrant/v1beta1/feegrant.ts';
 
 import { describeTxResult, type TranslatedError } from './errors.ts';
 import type { Coin } from './denom.ts';
+import { attachPqSignatures, encodeTxRaw, PQ_TX_GAS, type PqCosigner } from './pqtx.ts';
 
 export interface SignerOptions {
   /** The node's CometBFT RPC endpoint, e.g. http://localhost:26657 */
@@ -41,6 +45,11 @@ export interface SignerOptions {
    * granter is charged to the signer, who cannot pay.
    */
   feeGranter?: string;
+  /**
+   * The account's post-quantum key. When it says the account has one bound on
+   * chain, every transaction is signed with it too (pqtx.ts).
+   */
+  cosigner?: PqCosigner;
 }
 
 /** What happened, in terms a caller can act on. */
@@ -111,7 +120,9 @@ export class ChainSigner {
 
     let result: DeliverTxResponse;
     try {
-      result = await client.signAndBroadcast(sender, [...messages], this.fee(gas), memo);
+      result = (await this.options.cosigner?.ready(sender))
+        ? await client.broadcastTx(await this.signTwice(client, sender, messages, memo, gas + PQ_TX_GAS))
+        : await client.signAndBroadcast(sender, [...messages], this.fee(gas), memo);
     } catch (caught) {
       // A transaction rejected at CheckTx — an unaffordable fee, a bad
       // sequence, a mempool refusal — never reaches a block, and CosmJS
@@ -146,6 +157,33 @@ export class ChainSigner {
       error: described.error,
       raw: result,
     };
+  }
+
+  /**
+   * The transaction signed with both of the account's keys, ready to broadcast.
+   *
+   * Built by hand because CosmJS has no place for an extension: it encodes the
+   * body and signs it in one step, and the post-quantum signature goes between
+   * the two.
+   */
+  private async signTwice(client: SigningStargateClient, sender: string, messages: readonly EncodeObject[],
+    memo: string, gas: number): Promise<Uint8Array> {
+    if (!isOfflineDirectSigner(this.signer)) throw new Error('a post-quantum signature needs a signer in direct mode');
+    const account = (await this.signer.getAccounts()).find((a) => a.address === sender);
+    if (!account) throw new Error('the signer does not hold the sending account');
+    const { accountNumber, sequence } = await client.getSequence(sender);
+    const fee = this.fee(gas);
+    const body = chainRegistry().encodeTxBody({ messages: [...messages], memo });
+    const authInfo = makeAuthInfoBytes(
+      [{ pubkey: encodePubkey({ type: 'tendermint/PubKeySecp256k1', value: toBase64(account.pubkey) }), sequence }],
+      fee.amount, gas, fee.granter, fee.payer);
+    const { chainId } = this.options;
+
+    const mldsa65Signature = await this.options.cosigner!.sign(makeSignBytes(makeSignDoc(body, authInfo, chainId, accountNumber)));
+    const signedBody = attachPqSignatures(body, [{ signer: sender, mldsa65Signature }]);
+
+    const { signed, signature } = await this.signer.signDirect(sender, makeSignDoc(signedBody, authInfo, chainId, accountNumber));
+    return encodeTxRaw(signed.bodyBytes, signed.authInfoBytes, fromBase64(signature.signature));
   }
 
   private fee(gas: number): StdFee {

@@ -10,6 +10,7 @@
  * leaves the raw payload attached for the expert view.
  */
 
+import { PQ_TX_SIGNATURES_TYPE_URL } from './pqtx.ts';
 import {
   decodeMessage,
   describeProposalAction,
@@ -75,6 +76,8 @@ export interface Transaction {
   fee: Coin[];
   memo: string;
   signers: string[];
+  /** Accounts whose post-quantum signature the transaction carries. The chain verified each. */
+  pqSigners: string[];
   messages: DecodedMessage[];
   /** One-line description of the whole transaction. */
   summary: string;
@@ -1110,6 +1113,9 @@ function toTransaction(tx: any, response: any, ctx: DecodeContext): Transaction 
     fee: tx?.auth_info?.fee?.amount ?? [],
     memo: tx?.body?.memo ?? '',
     signers: messages.map((m: DecodedMessage) => m.actor).filter((a: unknown): a is string => typeof a === 'string'),
+    pqSigners: (tx?.body?.extension_options ?? [])
+      .filter((o: any) => o?.['@type'] === PQ_TX_SIGNATURES_TYPE_URL)
+      .flatMap((o: any) => (o.signatures ?? []).map((s: any) => String(s?.signer ?? ''))),
     messages,
     summary: summariseTransaction(messages),
     raw: { tx, tx_response: response },

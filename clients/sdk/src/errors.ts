@@ -35,6 +35,29 @@ interface Rule {
  */
 const RULES: Rule[] = [
   {
+    // x/alias code 27: the account has post-quantum keys bound, the chain now
+    // asks for both signatures, and only the classic one came. The usual cause
+    // is a tab open since before the app knew how to make the second.
+    match: /its transactions need a post-quantum signature too/i,
+    translate: () => ({
+      message: 'This account needs its second signature',
+      reason:
+        'It is protected by a post-quantum key as well as its usual one, and this transaction was signed with the usual one alone. Nothing was sent.',
+      nextStep: 'Reload the app, sign in again and retry.',
+      retryable: false,
+    }),
+  },
+  {
+    match: /not a valid post-quantum signature of this transaction/i,
+    translate: () => ({
+      message: 'The second signature was not accepted',
+      reason:
+        'The post-quantum key on this device is not the one this account registered with the chain. Nothing was sent.',
+      nextStep: 'Sign out and in again to fetch the account’s current keys, then retry.',
+      retryable: false,
+    }),
+  },
+  {
     // Not a chain error at all: the request never reached a node. It arrives
     // here anyway because every interface funnels its failures through one
     // translator, and `fetch` rejecting with the word "Failed" is the single

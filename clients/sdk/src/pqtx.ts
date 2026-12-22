@@ -1,0 +1,74 @@
+/**
+ * A transaction's post-quantum signature
+ * (docs/superpowers/specs/2026-12-22-pq-step4-part5-transaction-signatures-design.md).
+ *
+ * An account that has bound post-quantum keys on chain signs each transaction
+ * twice. The ML-DSA-65 signature is over the SignDoc of the transaction without
+ * it, and is then appended to the body as the extension PQTxSignatures, which
+ * has to be the body's last field. The secp256k1 signature comes last, over
+ * everything.
+ */
+
+import { PQTxSignatures } from './generated/blockchain/alias/v1/pq_tx_signature.ts';
+
+/** The ML-DSA context string of a transaction signature (pqSign); pqsig.TxContext in Go. */
+export const PQ_TX_CONTEXT = 'yamale/tx/v1';
+export const PQ_TX_SIGNATURES_TYPE_URL = '/blockchain.alias.v1.PQTxSignatures';
+
+/**
+ * What a post-quantum signature adds to a transaction's gas limit: about
+ * 33,000 for its size, 21,000 to read the binding and 10,000 to verify it.
+ * TestPQSignatureGas (app/ante_pq_test.go) holds the chain under 90,000.
+ */
+export const PQ_TX_GAS = 100_000;
+
+/**
+ * Signs transactions with an account's post-quantum key, when it has one to
+ * sign with.
+ */
+export interface PqCosigner {
+  /** Whether this account signs twice. Asked before the fee is fixed. */
+  ready(address: string): Promise<boolean>;
+  /** The ML-DSA-65 signature of these bytes, with the context PQ_TX_CONTEXT. */
+  sign(signBytes: Uint8Array): Promise<Uint8Array>;
+}
+
+function varint(n: number): number[] {
+  const out: number[] = [];
+  for (; n > 0x7f; n >>>= 7) out.push((n & 0x7f) | 0x80);
+  out.push(n);
+  return out;
+}
+
+function concat(...parts: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+/** One length-delimited protobuf field (wire type 2). */
+const field = (number: number, bytes: Uint8Array): Uint8Array =>
+  concat(Uint8Array.from([...varint((number << 3) | 2), ...varint(bytes.length)]), bytes);
+
+/**
+ * The transaction body with its post-quantum signatures attached.
+ *
+ * Appended to the encoded body rather than set on the message and encoded
+ * again: the chain takes these exact bytes off the end, and what is left has to
+ * be, byte for byte, what was signed.
+ */
+export function attachPqSignatures(body: Uint8Array, signatures: { signer: string; mldsa65Signature: Uint8Array }[]): Uint8Array {
+  const option = concat( // google.protobuf.Any
+    field(1, new TextEncoder().encode(PQ_TX_SIGNATURES_TYPE_URL)),
+    field(2, PQTxSignatures.encode({ signatures }).finish()));
+  return concat(body, field(1023, option)); // TxBody.extension_options
+}
+
+/** The transaction as it is broadcast (cosmos.tx.v1beta1.TxRaw), with one signer. */
+export function encodeTxRaw(body: Uint8Array, authInfo: Uint8Array, signature: Uint8Array): Uint8Array {
+  return concat(field(1, body), field(2, authInfo), field(3, signature));
+}
