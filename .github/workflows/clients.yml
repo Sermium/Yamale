@@ -39,4 +39,7 @@ jobs:
       # The explorer has no test suite of its own; that it builds is the check
       # that its pages still compile against the SDK's current types.
       - name: Build
+        env:
+          # Jewels refuses to build without the chain its signatures name.
+          VITE_CHAIN_ID: yamale-devnet-2
         run: npm run build

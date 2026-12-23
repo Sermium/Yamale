@@ -76,7 +76,7 @@ done
 
 if [ "$verify_only" = 0 ] && [ "$build" = 1 ]; then
   echo "==> building the consoles"
-  ( cd "$ROOT/clients" && npm run build --workspaces --if-present )
+  ( cd "$ROOT/clients" && VITE_CHAIN_ID=yamale-devnet-2 npm run build --workspaces --if-present )
 fi
 
 # ---------------------------------------------------------------- deploy

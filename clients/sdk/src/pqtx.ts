@@ -85,15 +85,32 @@ export async function cosignBody(cosigner: PqCosigner, signer: string, tx: Unsig
   return attachPqSignatures(tx.bodyBytes, [{ signer, mldsa65Signature }]);
 }
 
+/** What the Wallet answers an application that asks for one of these. errors.ts explains it. */
+export const NOT_FOR_ANOTHER_APP = 'self-custody is not signed for another application';
+
+const WAY_OUT = ['MsgRequestDisclosure', 'MsgConfirmDisclosure'].map((m) => `/blockchain.selfcustody.v1.${m}`);
+
+/** Whether the bytes name a self-custody step at any depth: a type URL is always plain text. */
+function namesWayOut(body: Uint8Array): boolean {
+  const text = new TextDecoder('latin1').decode(body);
+  return WAY_OUT.some((url) => text.includes(url));
+}
+
 /**
  * The same for a transaction another application built (the Wallet's approval
  * window): signed a second time when the account has a key for it, and left as
  * it came otherwise. A body that already carries an extension is left alone:
  * the chain accepts one signature list, in last place, and refuses the rest.
+ *
+ * The two steps of self-custody are refused. They end the account's protection
+ * for good, the chain asks for this signature on them so that nobody else can
+ * take them, and a request from outside is exactly somebody else.
  */
 export async function cosignRequest(cosigner: PqCosigner | undefined, signer: string, tx: UnsignedTx): Promise<Uint8Array> {
   if (!cosigner || TxBody.decode(tx.bodyBytes).extensionOptions.length > 0) return tx.bodyBytes;
-  return (await cosigner.ready(signer)) ? cosignBody(cosigner, signer, tx) : tx.bodyBytes;
+  if (!(await cosigner.ready(signer))) return tx.bodyBytes;
+  if (namesWayOut(tx.bodyBytes)) throw new Error(NOT_FOR_ANOTHER_APP);
+  return cosignBody(cosigner, signer, tx);
 }
 
 /** The transaction as it is broadcast (cosmos.tx.v1beta1.TxRaw), with one signer. */

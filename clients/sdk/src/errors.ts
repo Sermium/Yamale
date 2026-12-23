@@ -49,6 +49,17 @@ const RULES: Rule[] = [
     }),
   },
   {
+    // Not from the chain: the Wallet's own refusal (cosignRequest, pqtx.ts).
+    match: /self-custody is not signed for another application/i,
+    translate: () => ({
+      message: 'The Wallet does not sign this for another application',
+      reason:
+        'It asks to take this account’s key into self-custody, which ends its post-quantum protection for good. Nothing was signed.',
+      nextStep: 'If you did not ask for this yourself, decline it and leave the page that sent it.',
+      retryable: false,
+    }),
+  },
+  {
     match: /not a valid post-quantum signature of this transaction/i,
     translate: () => ({
       message: 'The second signature was not accepted',

@@ -5,10 +5,11 @@ import { fileURLToPath } from 'node:url';
 
 import { fromBase64 } from '@cosmjs/encoding';
 import { DirectSecp256k1Wallet, makeSignDoc } from '@cosmjs/proto-signing';
-import { TxRaw } from 'cosmjs-types/cosmos/tx/v1beta1/tx.js';
+import { MsgExec } from 'cosmjs-types/cosmos/authz/v1beta1/tx.js';
+import { TxBody, TxRaw } from 'cosmjs-types/cosmos/tx/v1beta1/tx.js';
 
 import { secretV2 } from './accountsecret.ts';
-import { describeTxResult } from './errors.ts';
+import { describeTxResult, translateError } from './errors.ts';
 import { fromHex, toHex } from './jewel.ts';
 import { signBinding } from './pqbinding.ts';
 import { bindMessage } from './pqchain.ts';
@@ -92,6 +93,20 @@ test('a wallet asked by another app produces the transaction the chain verifies'
   assert.equal(await cosignRequest(cosigner(false), vector.address, tx), plain, 'not bound: as it came');
   assert.equal(await cosignRequest(undefined, vector.address, tx), plain, 'no second key here: as it came');
   assert.equal(await cosignRequest(cosigner(true), vector.address, { ...tx, bodyBytes: body }), body, 'never two extensions');
+});
+
+test('the second key is never lent to another app for self-custody', async () => {
+  const wrapped = (typeUrl: string) => TxBody.encode(TxBody.fromPartial({ messages: [{
+    typeUrl: '/cosmos.authz.v1beta1.MsgExec',
+    value: MsgExec.encode(MsgExec.fromPartial({ grantee: 'yml1a', msgs: [{ typeUrl, value: new Uint8Array([10, 1, 97]) }] })).finish(),
+  }] })).finish();
+  const ask = (typeUrl: string, c = cosigner(true)) => cosignRequest(c, 'yml1a',
+    { bodyBytes: wrapped(typeUrl), authInfoBytes: new Uint8Array(), chainId: CHAIN, accountNumber: 1n });
+  for (const step of ['MsgRequestDisclosure', 'MsgConfirmDisclosure']) {
+    await assert.rejects(ask(`/blockchain.selfcustody.v1.${step}`), (err: Error) => /does not sign this/.test(translateError(err.message).message));
+    assert.ok(await ask(`/blockchain.selfcustody.v1.${step}`, cosigner(false)), 'an account with one key is no concern of this rule');
+  }
+  assert.ok(await ask('/blockchain.selfcustody.v1.MsgCancelDisclosure'), 'cancelling protects the account');
 });
 
 test('an app signing through the wallet leaves gas for the second signature', async () => {

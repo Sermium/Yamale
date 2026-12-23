@@ -69,8 +69,14 @@ export function forgetSeed(store: KeyStore = localStorage): void {
 
 export interface Arrival {
   account: StoredAccount;
-  /** Open already, when the person had just signed in on the accounts page. */
-  secret: Uint8Array | null;
+  /**
+   * Whether the account came open, because the person had just signed in on the
+   * accounts page: no password is asked for it then. The classic key that came
+   * with it is dropped on arrival; only the seed waits here.
+   */
+  opened: boolean;
+  /** The seed of an account that came open; null when it holds none. */
+  seed: Uint8Array | null;
 }
 
 /** A store that lasts as long as the call: nothing of the account handed over is kept. */
@@ -88,7 +94,9 @@ export function readArrival(hash: string, origin: string, session: KeyStore): { 
   const store = nowhere();
   const { outcome, key } = receiveHandoff(hash, origin, session, store);
   const account = readAccount(store);
-  return { outcome, arrival: account ? { account, secret: key ?? null } : null };
+  const seed = key ? secretSeed(key)?.slice() ?? null : null;
+  key?.fill(0);
+  return { outcome, arrival: account ? { account, opened: key !== undefined, seed } : null };
 }
 
 export type Refusal =
@@ -104,17 +112,18 @@ export type Refusal =
 /** The seed inside an arrival, checked against what the chain holds for the Wallet's own address. */
 export async function seedFrom(arrival: Arrival, binding: Binding, password: string): Promise<{ seed: Uint8Array } | { refused: Refusal }> {
   if (arrival.account.address !== binding.address) return { refused: 'other-account' };
-  let secret = arrival.secret;
-  if (!secret) {
+  let seed = arrival.seed?.slice() ?? null;
+  if (!arrival.opened) {
+    let secret: Uint8Array;
     try {
       secret = await unlockAccount(arrival.account, password);
     } catch (err) {
       if (err instanceof WrongPassword) return { refused: 'password' };
       throw err;
     }
+    seed = secretSeed(secret)?.slice() ?? null;
+    secret.fill(0);
   }
-  const seed = secretSeed(secret)?.slice() ?? null;
-  if (secret !== arrival.secret) secret.fill(0);
   if (!seed) return { refused: 'no-key' };
   if (!bindingMatchesSeed(binding, seed)) {
     seed.fill(0);
@@ -123,7 +132,11 @@ export async function seedFrom(arrival: Arrival, binding: Binding, password: str
   return { seed };
 }
 
-let arrived: ReturnType<typeof readArrival> = { outcome: 'none', arrival: null };
+const NOTHING: ReturnType<typeof readArrival> = { outcome: 'none', arrival: null };
+let arrived = NOTHING;
+
+/** As long as an unlocked Wallet stays unlocked: an open seed waits no longer than that. */
+const WAIT_MS = 15 * 60 * 1000;
 
 /** Called once before the app renders. The fragment is cleared whatever it held. */
 export function receiveSecondKey(): void {
@@ -134,11 +147,13 @@ export function receiveSecondKey(): void {
     arrived = { outcome: 'failed', arrival: null };
   }
   history.replaceState(null, '', location.pathname + location.search);
+  setTimeout(dropArrival, WAIT_MS);
 }
 
 export const secondKeyArrival = (): ReturnType<typeof readArrival> => arrived;
 
+/** Forgets what arrived. Also what locking the Wallet does (vault.ts). */
 export function dropArrival(): void {
-  arrived.arrival?.secret?.fill(0);
-  arrived = { outcome: 'none', arrival: null };
+  arrived.arrival?.seed?.fill(0);
+  arrived = NOTHING;
 }

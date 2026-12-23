@@ -4,7 +4,8 @@ import type { PqCosigner } from '@yamale/chain';
 import { secretV2 } from '../../sdk/src/accountsecret.ts';
 import { pqCosigner } from '../../shared/account/pqcosigner.ts';
 import { privateKeyFromMnemonic } from './account/enrol.ts';
-import { forgetSeed, openSeed } from './account/secondkey.ts';
+import { dropArrival, forgetSeed, keepsKeyOf, openSeed } from './account/secondkey.ts';
+import type { Binding } from '../../sdk/src/pqbinding.ts';
 
 /**
  * The key vault: an account held encrypted in this origin's storage, unlocked
@@ -141,6 +142,16 @@ export async function unlockedWith(password: string): Promise<DirectSecp256k1HdW
   return unlocked;
 }
 
+/**
+ * Whether this device signs with the second key of this binding. While the
+ * Wallet is locked, the record is all there is to go by. Unlocked, the key has
+ * to be open here: one that did not open, or that another tab added since,
+ * signs nothing in this one.
+ */
+export function signsTwiceFor(binding: Binding): boolean {
+  return keepsKeyOf(binding) && (!unlocked || twoKeys !== null);
+}
+
 /** What signs a second time, for an account whose second key is on this device. */
 export function cosigner(): PqCosigner | undefined {
   if (!twoKeys) return undefined;
@@ -158,6 +169,7 @@ export function lock(): void {
   unlocked = null;
   twoKeys?.fill(0);
   twoKeys = null;
+  dropArrival();
   clearTimeout(lockTimer);
 }
 

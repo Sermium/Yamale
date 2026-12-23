@@ -105,7 +105,8 @@ under the Wallet's password. Applications that sign through it send a
 transaction as before; the Wallet appends its signature to the body and returns
 the body it signed. They add `PQ_TX_GAS` themselves when the chain holds keys for
 the account (`mayBeCosigned`), because the gas limit is fixed before the Wallet
-sees the transaction.
+sees the transaction. The Wallet refuses to add its second signature to another
+application's request for a self-custody step.
 
 The explorer shows on a transaction that it carries a post-quantum signature.
 

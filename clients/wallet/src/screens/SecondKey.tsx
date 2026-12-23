@@ -11,12 +11,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { readBoundKeys, t } from '@yamale/chain';
 
 import { canSignInWithYamale, signInWithYamale } from '../../../shared/account/handoff.ts';
-import { dropArrival, keepsKeyOf, keepSeed, secondKeyArrival, seedFrom, type Refusal } from '../account/secondkey.ts';
-import { openVault, unlock } from '../vault.ts';
+import { dropArrival, keepSeed, secondKeyArrival, seedFrom, type Refusal } from '../account/secondkey.ts';
+import { openVault, signsTwiceFor, unlock, WrongPassword } from '../vault.ts';
 import { Field, Note } from '../ui.tsx';
 
-/** null: nothing bound, or not known; otherwise the binding and whether this device can sign for it. */
-export function useSecondKey(address: string | undefined) {
+/** The keys the chain holds for an account: null for none, `failed` when it did not say. */
+function useBoundKeys(address: string | undefined) {
   const bound = useQuery({
     queryKey: ['boundKeys', address],
     queryFn: async () => {
@@ -26,10 +26,10 @@ export function useSecondKey(address: string | undefined) {
     },
     enabled: Boolean(address),
     // Changes once in an account's life, and never while a screen is watched.
-    refetchInterval: false,
+    refetchInterval: (query) => (query.state.data === undefined ? 10_000 : false),
     staleTime: 60_000,
   });
-  return bound.data ? { binding: bound.data, here: keepsKeyOf(bound.data) } : null;
+  return { binding: bound.data ?? null, failed: bound.isError && !bound.data };
 }
 
 const REFUSED: Record<Exclude<Refusal, 'password'>, string> = {
@@ -39,9 +39,10 @@ const REFUSED: Record<Exclude<Refusal, 'password'>, string> = {
 };
 
 export function SecondKey({ address }: { address: string }) {
-  const second = useSecondKey(address);
+  const { binding, failed } = useBoundKeys(address);
   const queries = useQueryClient();
-  const [{ outcome, arrival }, setArrived] = useState(secondKeyArrival);
+  // Read at every render rather than kept: locking the Wallet drops it.
+  const { outcome, arrival } = secondKeyArrival();
   const [password, setPassword] = useState('');
   const [accountPassword, setAccountPassword] = useState('');
   // The two passwords are usually one: the account was protected from this very
@@ -50,21 +51,25 @@ export function SecondKey({ address }: { address: string }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  if (!second) return null;
-  const { binding, here } = second;
-
-  function forget() {
-    dropArrival();
-    setArrived(secondKeyArrival());
+  if (!binding) {
+    // Said only to somebody who came back from the accounts page for this.
+    return failed && arrival ? (
+      <section className="y-card">
+        <h2 className="wal-cardTitle">{t('wal.pqTitle')}</h2>
+        <Note tone="bad">{t('wal.pqNoNode')}</Note>
+      </section>
+    ) : null;
   }
+  const here = signsTwiceFor(binding);
 
   async function add(event: FormEvent) {
     event.preventDefault();
+    if (!binding || !arrival) return;
     setBusy(true);
     setProblem(null);
     try {
       await openVault(password); // the Wallet's own password first: the seed is about to be sealed under it
-      const got = await seedFrom(arrival!, binding, askAccount ? accountPassword : password);
+      const got = await seedFrom(arrival, binding, askAccount ? accountPassword : password);
       if ('refused' in got) {
         if (got.refused === 'password') {
           if (askAccount) setProblem(t('wal.pqWrongAccountPassword'));
@@ -72,18 +77,18 @@ export function SecondKey({ address }: { address: string }) {
           return;
         }
         setProblem(t(REFUSED[got.refused]));
-        forget();
+        dropArrival();
         return;
       }
       await keepSeed(binding, got.seed, password);
       got.seed.fill(0);
       await unlock(password);
-      forget();
+      dropArrival();
       setPassword('');
       setAccountPassword('');
       void queries.invalidateQueries({ queryKey: ['boundKeys', address] });
     } catch (err) {
-      setProblem(err instanceof Error ? err.message : String(err));
+      setProblem(err instanceof WrongPassword ? t('wal.pqWrongWalletPassword') : err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
@@ -134,6 +139,6 @@ export function SecondKey({ address }: { address: string }) {
 
 /** One line where something is about to be signed with the usual key alone. */
 export function SecondKeyMissing({ address }: { address: string | undefined }) {
-  const second = useSecondKey(address);
-  return second && !second.here ? <Note tone="warn">{t('wal.pqMissingShort')}</Note> : null;
+  const { binding } = useBoundKeys(address);
+  return binding && !signsTwiceFor(binding) ? <Note tone="warn">{t('wal.pqMissingShort')}</Note> : null;
 }

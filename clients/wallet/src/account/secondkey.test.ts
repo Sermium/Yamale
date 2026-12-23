@@ -40,6 +40,8 @@ test('the seed arrives sealed and opens with the account password', async () => 
 
 test('just signed in there, no second password is asked', async () => {
   const { arrival } = await arrive(secretV2(KEY, SEED), secretV2(KEY, SEED));
+  assert.deepEqual({ opened: arrival!.opened, seed: arrival!.seed }, { opened: true, seed: SEED });
+  assert.ok(!JSON.stringify(arrival).includes('key'), 'and the classic key does not wait with it');
   assert.deepEqual(await seedFrom(arrival!, binding, ''), { seed: SEED });
 });
 
