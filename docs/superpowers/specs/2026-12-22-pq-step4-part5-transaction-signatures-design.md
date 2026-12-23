@@ -1,7 +1,8 @@
 # Post-quantum step 4, part 5: two signatures on transactions
 
 Status: approved in conversation 2026-12-22; built and checked on a local chain
-the same day. Not deployed.
+the same day. Live on devnet-2 since 2026-12-22 (height 2,005,000), with the rule
+off.
 
 This is part 5 of step 4 in `2026-12-03-post-quantum-design.md`. Part 4
 (`2026-12-14-pq-step4-part4-bindings-on-chain-design.md`, live since

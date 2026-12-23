@@ -14,4 +14,5 @@ Spec: `docs/superpowers/specs/2026-12-22-pq-step4-part5-transaction-signatures-d
 - [x] **Task 4, SDK.** Co-signer in `ChainSigner`; a vector proves Go verifies what the SDK signs.
 - [x] **Task 5, apps.** Shared co-signer; Pay, Jewels; the explorer's line, in five languages.
 - [x] **Task 6, local chain.** Both signatures, the rule on, refusals, self-custody exit, against a real node.
-- [ ] **Task 7, rollout** (needs the owner's votes): upgrade; apps after the height; live check; the required proposal.
+- [x] **Task 7, rollout.** Upgrade at 2,005,000 on 2026-12-22 (proposal 43); the four apps after the height; live check passed.
+- [ ] **Task 8, the rule on** (needs the owner's vote): only after the points in `docs/scope/gaps.md`, "before the vote that turns the rule on".
