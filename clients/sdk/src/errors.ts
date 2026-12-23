@@ -37,14 +37,14 @@ const RULES: Rule[] = [
   {
     // x/alias code 27: the account has post-quantum keys bound, the chain now
     // asks for both signatures, and only the classic one came. Either the tab has
-    // been open since before the app could make the second, or the app never
-    // can (the Wallet and the consoles hold only the classic key).
+    // been open since before the app could make the second, or this is the
+    // Wallet (or a console signing through it) without the second key yet.
     match: /its transactions need a post-quantum signature too/i,
     translate: () => ({
       message: 'This account needs its second signature',
       reason:
         'It is protected by a post-quantum key as well as its usual one, and this transaction was signed with the usual one alone. Nothing was sent.',
-      nextStep: 'In Yamale Pay or Jewels, reload, sign in again and retry. Other apps cannot make this signature yet: use one of those two.',
+      nextStep: 'In Yamale Pay or Jewels, reload, sign in again and retry. In the Wallet, or an app that signs through it, first add the second key: Wallet, Account, Your second key.',
       retryable: false,
     }),
   },

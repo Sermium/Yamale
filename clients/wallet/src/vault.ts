@@ -1,4 +1,10 @@
 import { DirectSecp256k1HdWallet } from '@cosmjs/proto-signing';
+import type { PqCosigner } from '@yamale/chain';
+
+import { secretV2 } from '../../sdk/src/accountsecret.ts';
+import { pqCosigner } from '../../shared/account/pqcosigner.ts';
+import { privateKeyFromMnemonic } from './account/enrol.ts';
+import { forgetSeed, openSeed } from './account/secondkey.ts';
 
 /**
  * The key vault: an account held encrypted in this origin's storage, unlocked
@@ -67,6 +73,8 @@ export async function createVault(
     address: account!.address,
   };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(vault));
+  // Sealed under the password of the vault just replaced, for its account.
+  forgetSeed();
   return account!.address;
 }
 
@@ -94,6 +102,7 @@ export async function openVault(password: string): Promise<DirectSecp256k1HdWall
 
 export function destroyVault(): void {
   localStorage.removeItem(STORAGE_KEY);
+  forgetSeed();
 }
 
 /**
@@ -104,15 +113,41 @@ export function destroyVault(): void {
  * origin, which is the thing being guarded against.
  */
 let unlocked: DirectSecp256k1HdWallet | null = null;
+/** The account secret with its post-quantum seed (accountsecret.ts), when this device holds one. */
+let twoKeys: Uint8Array | null = null;
 let lockTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** Long enough to approve several transactions, short enough that a
  *  walked-away-from laptop is not a signing terminal. */
 const AUTO_LOCK_MS = 15 * 60 * 1000;
 
-export function setUnlocked(wallet: DirectSecp256k1HdWallet): void {
+/** Opens the vault, and the second key beside it when there is one. */
+export async function unlock(password: string): Promise<DirectSecp256k1HdWallet> {
+  const wallet = await openVault(password);
+  const [account] = await wallet.getAccounts();
+  const seed = await openSeed(account!.address, password);
+  twoKeys?.fill(0);
+  twoKeys = seed ? secretV2(await privateKeyFromMnemonic(wallet.mnemonic), seed) : null;
+  seed?.fill(0);
   unlocked = wallet;
   touch();
+  return wallet;
+}
+
+/** The unlocked wallet, opening it with this password if it is locked. */
+export async function unlockedWith(password: string): Promise<DirectSecp256k1HdWallet> {
+  if (!unlocked) return unlock(password);
+  touch();
+  return unlocked;
+}
+
+/** What signs a second time, for an account whose second key is on this device. */
+export function cosigner(): PqCosigner | undefined {
+  if (!twoKeys) return undefined;
+  return pqCosigner(async (use) => {
+    if (!twoKeys) throw new Error('The wallet locked itself. Enter your password and try again.');
+    return use(twoKeys);
+  });
 }
 
 export function getUnlocked(): DirectSecp256k1HdWallet | null {
@@ -121,6 +156,8 @@ export function getUnlocked(): DirectSecp256k1HdWallet | null {
 
 export function lock(): void {
   unlocked = null;
+  twoKeys?.fill(0);
+  twoKeys = null;
   clearTimeout(lockTimer);
 }
 

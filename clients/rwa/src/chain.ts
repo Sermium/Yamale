@@ -11,7 +11,7 @@
  * Reads of x/tokenisation and x/land go over ABCI (see abci.ts for why), and
  * the two bank reads go over REST, which the proxy does allowlist.
  */
-import { ChainSigner, translateError, type TranslatedError } from '@yamale/chain';
+import { ChainSigner, hasBoundKeys, translateError, type TranslatedError } from '@yamale/chain';
 import type { OfflineSigner } from '@cosmjs/proto-signing';
 
 import {
@@ -553,6 +553,7 @@ function signerFor(offline: OfflineSigner): ChainSigner {
     // Fees are covered by a grant on this network, so the number a holder sees
     // leaving their account is the number that leaves it.
     gasPrice: 0,
+    mayBeCosigned: hasBoundKeys,
   });
 }
 

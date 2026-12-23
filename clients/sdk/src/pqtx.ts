@@ -9,6 +9,9 @@
  * everything.
  */
 
+import { makeSignBytes } from '@cosmjs/proto-signing';
+import { TxBody } from 'cosmjs-types/cosmos/tx/v1beta1/tx.js';
+
 import { PQTxSignatures } from './generated/blockchain/alias/v1/pq_tx_signature.ts';
 
 /** The ML-DSA context string of a transaction signature (pqSign); pqsig.TxContext in Go. */
@@ -66,6 +69,31 @@ export function attachPqSignatures(body: Uint8Array, signatures: { signer: strin
     field(1, new TextEncoder().encode(PQ_TX_SIGNATURES_TYPE_URL)),
     field(2, PQTxSignatures.encode({ signatures }).finish()));
   return concat(body, field(1023, option)); // TxBody.extension_options
+}
+
+/** A transaction as it stands before its secp256k1 signature. */
+export interface UnsignedTx {
+  bodyBytes: Uint8Array;
+  authInfoBytes: Uint8Array;
+  chainId: string;
+  accountNumber: bigint;
+}
+
+/** The body of `tx` carrying the signer's post-quantum signature, ready for the secp256k1 one. */
+export async function cosignBody(cosigner: PqCosigner, signer: string, tx: UnsignedTx): Promise<Uint8Array> {
+  const mldsa65Signature = await cosigner.sign(makeSignBytes(tx));
+  return attachPqSignatures(tx.bodyBytes, [{ signer, mldsa65Signature }]);
+}
+
+/**
+ * The same for a transaction another application built (the Wallet's approval
+ * window): signed a second time when the account has a key for it, and left as
+ * it came otherwise. A body that already carries an extension is left alone:
+ * the chain accepts one signature list, in last place, and refuses the rest.
+ */
+export async function cosignRequest(cosigner: PqCosigner | undefined, signer: string, tx: UnsignedTx): Promise<Uint8Array> {
+  if (!cosigner || TxBody.decode(tx.bodyBytes).extensionOptions.length > 0) return tx.bodyBytes;
+  return (await cosigner.ready(signer)) ? cosignBody(cosigner, signer, tx) : tx.bodyBytes;
 }
 
 /** The transaction as it is broadcast (cosmos.tx.v1beta1.TxRaw), with one signer. */

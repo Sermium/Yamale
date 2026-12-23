@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { App } from './App.tsx';
+import { receiveSecondKey } from './account/secondkey.ts';
 import { registerAll, AVAILABLE, setLocale, resolveLocale } from '@yamale/chain';
 // The shared visual system first, then this surface's own rules on top of it.
 import '../../shared/yamale.css';
@@ -25,6 +26,9 @@ try {
 // visible left-to-right flash for Arabic readers.
 registerAll();
 setLocale(resolveLocale(AVAILABLE));
+
+// Before the first render, so the fragment is gone from the address bar.
+receiveSecondKey();
 
 
 const queryClient = new QueryClient({

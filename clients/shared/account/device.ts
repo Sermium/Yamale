@@ -72,11 +72,11 @@ function browserStore(): KeyStore {
   return globalThis.localStorage;
 }
 
-const toWire = (s: Sealed): WireSealed => ({
+export const toWire = (s: Sealed): WireSealed => ({
   salt: toBase64Url(s.salt), nonce: toBase64Url(s.nonce), ciphertext: toBase64Url(s.ciphertext),
   time: s.time, memory: s.memory, threads: s.threads,
 });
-const fromWire = (w: WireSealed): Sealed => ({
+export const fromWire = (w: WireSealed): Sealed => ({
   salt: fromBase64Url(w.salt), nonce: fromBase64Url(w.nonce), ciphertext: fromBase64Url(w.ciphertext),
   time: w.time, memory: w.memory, threads: w.threads,
 });

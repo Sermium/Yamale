@@ -41,7 +41,8 @@ import {
 import { client } from '../chain.ts';
 import { Named } from '../Named.tsx';
 import { Identifier } from '../Identifier.tsx';
-import { getUnlocked, openVault, setUnlocked, touch, vaultSummary } from '../vault.ts';
+import { cosigner, getUnlocked, unlockedWith, vaultSummary } from '../vault.ts';
+import { SecondKeyMissing } from './SecondKey.tsx';
 import { Amount, Back, Field, Note, ScreenTitle } from '../ui.tsx';
 
 const CHAIN_ID = import.meta.env.VITE_CHAIN_ID ?? 'yamale-devnet-2';
@@ -148,14 +149,9 @@ export function SendScreen({ onGoHome }: { onGoHome: () => void }) {
     setError(null);
     setStage('sending');
     try {
-      let wallet = getUnlocked();
-      if (!wallet) {
-        wallet = await openVault(password);
-        setUnlocked(wallet);
-      }
-      touch();
+      const wallet = await unlockedWith(password);
 
-      const signer = new ChainSigner(wallet, { rpcUrl: RPC, chainId: CHAIN_ID });
+      const signer = new ChainSigner(wallet, { rpcUrl: RPC, chainId: CHAIN_ID, cosigner: cosigner() });
       const result = await signer.submit([
         send(account!.address, resolved.address!, [{ denom, amount: base }]),
       ]);
@@ -253,6 +249,7 @@ export function SendScreen({ onGoHome }: { onGoHome: () => void }) {
             : sponsored === false ? t('wal.feeFromYou')
             : t('wal.feeUnknownWhoPays')}
         </Note>
+        <SecondKeyMissing address={account?.address} />
 
         <h2 className="y-screen__sub">{t('term.recipient')}</h2>
         <div className="y-card">

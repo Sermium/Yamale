@@ -100,3 +100,13 @@ export async function readBoundKeys(address: string): Promise<Outcome<Binding | 
     mldsa65_signature: toBase64(b.mldsa65Signature),
   } : null };
 }
+
+/**
+ * Whether an account may have keys bound: true unless the chain says it has
+ * none. Only for making room in the gas limit, where a wrong yes costs nothing
+ * and a wrong no loses the transaction.
+ */
+export async function hasBoundKeys(address: string): Promise<boolean> {
+  const bound = await readBoundKeys(address);
+  return !bound.ok || bound.value !== null;
+}

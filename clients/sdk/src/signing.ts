@@ -17,7 +17,7 @@
 import { fromBase64, toBase64 } from '@cosmjs/encoding';
 import { SigningStargateClient, type DeliverTxResponse, type StdFee } from '@cosmjs/stargate';
 import {
-  encodePubkey, isOfflineDirectSigner, makeAuthInfoBytes, makeSignBytes, makeSignDoc, type OfflineSigner,
+  encodePubkey, isOfflineDirectSigner, makeAuthInfoBytes, makeSignDoc, type OfflineSigner,
 } from '@cosmjs/proto-signing';
 
 import { chainRegistry } from './registry.ts';
@@ -25,7 +25,7 @@ import { BasicAllowance } from './generated/cosmos/feegrant/v1beta1/feegrant.ts'
 
 import { describeTxResult, type TranslatedError } from './errors.ts';
 import type { Coin } from './denom.ts';
-import { attachPqSignatures, encodeTxRaw, PQ_TX_GAS, type PqCosigner } from './pqtx.ts';
+import { cosignBody, encodeTxRaw, PQ_TX_GAS, type PqCosigner } from './pqtx.ts';
 
 export interface SignerOptions {
   /** The node's CometBFT RPC endpoint, e.g. http://localhost:26657 */
@@ -50,6 +50,13 @@ export interface SignerOptions {
    * chain, every transaction is signed with it too (pqtx.ts).
    */
   cosigner?: PqCosigner;
+  /**
+   * For a signer that adds the post-quantum signature itself: the Wallet, which
+   * holds the key and returns the body it changed. Says whether this account
+   * may be signed for twice (hasBoundKeys), so the gas covers it: the gas limit
+   * is fixed here, before the Wallet sees the transaction.
+   */
+  mayBeCosigned?: (address: string) => Promise<boolean>;
 }
 
 /** What happened, in terms a caller can act on. */
@@ -122,7 +129,7 @@ export class ChainSigner {
     try {
       result = (await this.options.cosigner?.ready(sender))
         ? await client.broadcastTx(await this.signTwice(client, sender, messages, memo, gas + PQ_TX_GAS))
-        : await client.signAndBroadcast(sender, [...messages], this.fee(gas), memo);
+        : await client.signAndBroadcast(sender, [...messages], this.fee(gas + (await this.walletMargin(sender))), memo);
     } catch (caught) {
       // A transaction rejected at CheckTx — an unaffordable fee, a bad
       // sequence, a mempool refusal — never reaches a block, and CosmJS
@@ -179,11 +186,15 @@ export class ChainSigner {
       fee.amount, gas, fee.granter, fee.payer);
     const { chainId } = this.options;
 
-    const mldsa65Signature = await this.options.cosigner!.sign(makeSignBytes(makeSignDoc(body, authInfo, chainId, accountNumber)));
-    const signedBody = attachPqSignatures(body, [{ signer: sender, mldsa65Signature }]);
+    const signedBody = await cosignBody(this.options.cosigner!, sender,
+      { bodyBytes: body, authInfoBytes: authInfo, chainId, accountNumber: BigInt(accountNumber) });
 
     const { signed, signature } = await this.signer.signDirect(sender, makeSignDoc(signedBody, authInfo, chainId, accountNumber));
     return encodeTxRaw(signed.bodyBytes, signed.authInfoBytes, fromBase64(signature.signature));
+  }
+
+  private async walletMargin(sender: string): Promise<number> {
+    return (await this.options.mayBeCosigned?.(sender)) ? PQ_TX_GAS : 0;
   }
 
   private fee(gas: number): StdFee {

@@ -455,7 +455,8 @@ proxy, the funnel, or that anybody but the author has run it.
 
 **Post-quantum step 4, part 5: before the vote that turns the rule on (2026-12-22).**
 
-- The Wallet app cannot make the second signature. A Wallet account enrolled for protection and later opened in Pay by its email has keys bound; with the rule on, the Wallet, and the explorer and RWA consoles that sign through it, would be refused for it.
+- **The Wallet signs twice (built 2026-12-23, not deployed).** A phrase account whose keys an app bound shows "Your second key" under Account: the Wallet receives the sealed account from accounts.yamaletech.com over the apps' hand-off, keeps the seed alone, sealed under its own password, and signs with both, for itself and for the explorer and RWA consoles that sign through it. Checked against devnet-2 from a local build with a throwaway account: a payment, and a request from another page (block 2,019,677). The hand-off itself was played by a script: the accounts page answers only the Wallet's public address. Old sites (`pay.yamalelegal.com`) keep a Wallet that cannot receive the key; they point to `wallet.yamaletech.com`.
+- A Wallet account needs its second key on that device before the vote: until then it is refused, with the reason and where to go.
 - No app offers the two self-custody steps, and the command line cannot attach the second signature: a bound account has no practical way out of the rule yet.
 - An `x/authz` grant made with one signature keeps working under the rule. List the bound accounts' grants, disclosures and pending requests first.
 - The governance console's administrators form (`clients/governance/administrators.js`) edits a parameter the chain no longer has, and refuses to load once the node returns `pq_signatures_required`. It fails closed; it should be removed.

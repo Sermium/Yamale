@@ -3,6 +3,7 @@ import {
   REVERSIBILITY_NOTE,
   arriving,
   consequencesOf,
+  cosignRequest,
   describeFee,
   describeRequestMessage,
   formatAmount,
@@ -32,7 +33,8 @@ import { listContacts } from '@yamale/chain';
 import { client } from '../chain.ts';
 import { Named } from '../Named.tsx';
 import { Identifier } from '../Identifier.tsx';
-import { getUnlocked, openVault, setUnlocked, touch, vaultSummary } from '../vault.ts';
+import { SecondKeyMissing } from '../screens/SecondKey.tsx';
+import { cosigner, getUnlocked, unlockedWith, vaultSummary } from '../vault.ts';
 
 /**
  * The approval window.
@@ -115,12 +117,7 @@ export function ConnectPage() {
     setBusy(true);
     setError(null);
     try {
-      let wallet = getUnlocked();
-      if (!wallet) {
-        wallet = await openVault(password);
-        setUnlocked(wallet);
-      }
-      touch();
+      const wallet = await unlockedWith(password);
 
       const [account] = await wallet.getAccounts();
       const info = {
@@ -137,11 +134,17 @@ export function ConnectPage() {
         return;
       }
 
-      // Signed exactly as received. The wallet is entitled to alter the
-      // document, but this one does not -- so it returns the same bytes it
-      // put a signature over, which is what the caller must broadcast.
-      const bodyBytes = fromBase64(request.bodyBytes);
+      // Signed as received, with one addition: an account whose post-quantum
+      // key is on this device signs with it too, and that signature travels at
+      // the end of the body. The wallet returns the bytes it signed, which are
+      // what the caller must broadcast.
       const authInfoBytes = fromBase64(request.authInfoBytes);
+      const bodyBytes = await cosignRequest(cosigner(), request.signerAddress, {
+        bodyBytes: fromBase64(request.bodyBytes),
+        authInfoBytes,
+        chainId: request.chainId,
+        accountNumber: BigInt(request.accountNumber),
+      });
       const result = await wallet.signDirect(request.signerAddress, {
         bodyBytes,
         authInfoBytes,
@@ -210,6 +213,7 @@ export function ConnectPage() {
       )}
 
       <section className="card">
+        {signRequest && !unreadable && <SecondKeyMissing address={signRequest.signerAddress} />}
         {!unlocked && !unreadable && (
           <label className="field">
             <span>{t('sign.passwordFor', { label: summary.label })}</span>

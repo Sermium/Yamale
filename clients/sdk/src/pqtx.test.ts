@@ -3,15 +3,17 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { DirectSecp256k1Wallet } from '@cosmjs/proto-signing';
+import { fromBase64 } from '@cosmjs/encoding';
+import { DirectSecp256k1Wallet, makeSignDoc } from '@cosmjs/proto-signing';
+import { TxRaw } from 'cosmjs-types/cosmos/tx/v1beta1/tx.js';
 
 import { secretV2 } from './accountsecret.ts';
 import { describeTxResult } from './errors.ts';
-import { toHex } from './jewel.ts';
+import { fromHex, toHex } from './jewel.ts';
 import { signBinding } from './pqbinding.ts';
 import { bindMessage } from './pqchain.ts';
 import { pqSign } from './pqsign.ts';
-import { PQ_TX_CONTEXT, PQ_TX_GAS, type PqCosigner } from './pqtx.ts';
+import { attachPqSignatures, cosignRequest, encodeTxRaw, PQ_TX_CONTEXT, PQ_TX_GAS, type PqCosigner } from './pqtx.ts';
 import { chainRegistry } from './registry.ts';
 import { ChainSigner, send, type SignerOptions } from './signing.ts';
 
@@ -70,6 +72,33 @@ test('an account that does not sign twice sends as before', async () => {
     await signer.submit([send(address, address, [])], 'rent', 200_000);
     assert.equal(sent.broadcast, undefined);
     assert.equal((sent.classic![2] as { gas: string }).gas, '200000', 'and pays for no second signature');
+  }
+});
+
+// The Wallet receives an application's bytes and returns them changed. What
+// comes out must be the very transaction Go already checked.
+test('a wallet asked by another app produces the transaction the chain verifies', async () => {
+  const vector = JSON.parse(readFileSync(FILE, 'utf8'));
+  const want = TxRaw.decode(fromHex(vector.tx_hex));
+  const signatures = attachPqSignatures(new Uint8Array(), [{ signer: vector.address, mldsa65Signature: new Uint8Array(3309) }]).length;
+  const plain = want.bodyBytes.slice(0, want.bodyBytes.length - signatures);
+  const tx = { bodyBytes: plain, authInfoBytes: want.authInfoBytes, chainId: CHAIN, accountNumber: BigInt(ACCOUNT.accountNumber) };
+
+  const body = await cosignRequest(cosigner(true), vector.address, tx);
+  const wallet = await DirectSecp256k1Wallet.fromKey(KEY, 'yml');
+  const { signature } = await wallet.signDirect(vector.address, makeSignDoc(body, tx.authInfoBytes, CHAIN, ACCOUNT.accountNumber));
+  assert.equal(toHex(encodeTxRaw(body, tx.authInfoBytes, fromBase64(signature.signature))), vector.tx_hex);
+
+  assert.equal(await cosignRequest(cosigner(false), vector.address, tx), plain, 'not bound: as it came');
+  assert.equal(await cosignRequest(undefined, vector.address, tx), plain, 'no second key here: as it came');
+  assert.equal(await cosignRequest(cosigner(true), vector.address, { ...tx, bodyBytes: body }), body, 'never two extensions');
+});
+
+test('an app signing through the wallet leaves gas for the second signature', async () => {
+  for (const [bound, gas] of [[true, 200_000 + PQ_TX_GAS], [false, 200_000]] as const) {
+    const { signer, address, sent } = await signerOver({ mayBeCosigned: async () => bound });
+    await signer.submit([send(address, address, [])], '', 200_000);
+    assert.equal((sent.classic![2] as { gas: string }).gas, String(gas));
   }
 });
 

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ChainSigner, formatUserId, registerAlias, t } from '@yamale/chain';
 
 import { client } from './chain.ts';
-import { getUnlocked, openVault, setUnlocked, touch } from './vault.ts';
+import { cosigner, getUnlocked, unlockedWith } from './vault.ts';
 
 const CHAIN_ID = import.meta.env.VITE_CHAIN_ID ?? 'yamale-devnet-2';
 // The trailing slash is load-bearing: nginx matches `location /api/rpc/`, and
@@ -41,14 +41,9 @@ export function ClaimUserId({ address, label }: { address: string; label: string
     setBusy(true);
     setError(null);
     try {
-      let wallet = getUnlocked();
-      if (!wallet) {
-        wallet = await openVault(password);
-        setUnlocked(wallet);
-      }
-      touch();
+      const wallet = await unlockedWith(password);
 
-      const signer = new ChainSigner(wallet, { rpcUrl: RPC, chainId: CHAIN_ID });
+      const signer = new ChainSigner(wallet, { rpcUrl: RPC, chainId: CHAIN_ID, cosigner: cosigner() });
       const result = await signer.submit([registerAlias(address)]);
       if (!result.succeeded) {
         throw new Error(result.error?.message ?? t('wal.rejectedWithCode', { code: String(result.code) }));

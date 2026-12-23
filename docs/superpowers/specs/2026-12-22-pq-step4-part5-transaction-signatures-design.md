@@ -98,6 +98,15 @@ the chain before each transaction whether the account is bound, checks that the
 seed it holds is the bound one, and signs. If the account is not bound, or this device holds
 another seed, the transaction goes out as today and the chain decides.
 
+The Wallet holds a phrase, which gives the classic key only. It receives the
+sealed account from the accounts page, over the hand-off Pay and Jewels use,
+checks the seed against the binding on chain, and keeps the seed alone, sealed
+under the Wallet's password. Applications that sign through it send a
+transaction as before; the Wallet appends its signature to the body and returns
+the body it signed. They add `PQ_TX_GAS` themselves when the chain holds keys for
+the account (`mayBeCosigned`), because the gas limit is fixed before the Wallet
+sees the transaction.
+
 The explorer shows on a transaction that it carries a post-quantum signature.
 
 ## Rollout

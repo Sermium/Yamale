@@ -32,6 +32,7 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 import { YamaleWallet, walletUrlFor } from '@yamale/connect';
 import {
   ChainSigner,
+  hasBoundKeys,
   translateError,
   type ChainInfo,
   type EncodeObject,
@@ -42,13 +43,15 @@ import {
  * The chain, as a wallet needs it described.
  *
  * Read from the build environment so a hosted explorer points at the network it
- * was built for; the defaults are the local devnet.
+ * was built for; the defaults are the node behind the site that serves it.
  */
 export const CHAIN: ChainInfo = {
   chainId: import.meta.env.VITE_CHAIN_ID ?? 'yamale-devnet-2',
   chainName: import.meta.env.VITE_CHAIN_NAME ?? 'Yamale',
-  rpcUrl: import.meta.env.VITE_PUBLIC_RPC_URL ?? 'http://localhost:26657',
-  restUrl: import.meta.env.VITE_PUBLIC_REST_URL ?? 'http://localhost:1317',
+  // This site's own proxy. The trailing slash is load-bearing: nginx answers
+  // /api/rpc without it with the app's index page.
+  rpcUrl: import.meta.env.VITE_PUBLIC_RPC_URL ?? `${globalThis.location.origin}/api/rpc/`,
+  restUrl: import.meta.env.VITE_PUBLIC_REST_URL ?? `${globalThis.location.origin}/api/rest`,
   baseDenom: 'uyml',
   displayDenom: 'YML',
   exponent: 6,
@@ -115,6 +118,7 @@ export function WalletProviderScope({ children }: { children: ReactNode }) {
         chainId: CHAIN.chainId,
         feeDenom: CHAIN.baseDenom,
         gasPrice: CHAIN.gasPrice,
+        mayBeCosigned: hasBoundKeys,
       });
       setAddress(await chainSigner.address());
       setSigner(chainSigner);
