@@ -181,6 +181,34 @@ check-profiles:
 
 .PHONY: build-profiles test-profiles check-profiles
 
+#################
+###  Release  ###
+#################
+
+# The node for each platform, one tarball each with the licence beside it, plus
+# their checksums, in release/. CGO is off so that one machine cross-compiles
+# every target. .github/workflows/release.yml runs this for a version tag;
+# nothing here uploads anything.
+#
+# It stops if release/ already exists, so that a tarball from an earlier version
+# cannot end up under this one's checksums.
+RELEASE_TARGETS ?= linux/amd64 darwin/amd64 darwin/arm64
+RELEASE_NAME = $(APPNAME)d_$(subst /,-,$(VERSION))
+
+release:
+	@mkdir release
+	@set -e; for target in $(RELEASE_TARGETS); do \
+		os=$${target%/*}; arch=$${target#*/}; out=release/$${os}_$${arch}; \
+		echo "--> building $$os/$$arch"; \
+		mkdir $$out; cp LICENSE $$out/; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build $(BUILD_FLAGS) -trimpath -mod=readonly \
+			-tags "$(PROFILE_TAGS)" -o $$out/$(APPNAME)d ./cmd/$(APPNAME)d; \
+		tar -czf "release/$(RELEASE_NAME)_$${os}_$${arch}.tar.gz" -C $$out $(APPNAME)d LICENSE; \
+	done
+	@cd release && sha256sum *.tar.gz > checksums.txt
+
+.PHONY: release
+
 ##################
 ###  Protobuf  ###
 ##################

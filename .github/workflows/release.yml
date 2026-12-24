@@ -1,56 +1,48 @@
-# This workflow is useful if you want to automate the process of:
+name: Release
+
+# Builds the node for a version tag and leaves it as a DRAFT release.
 #
-# a) Creating a new prelease when you push a new tag with a "v" prefix (version).
+# A draft is visible only to people who can write to this repository. Nothing
+# here makes a binary public: the licence reserves distribution to the copyright
+# holder, so publishing is a decision somebody takes on the release page, not a
+# side effect of a push.
 #
-#    This type of prerelease is meant to be used for production: alpha, beta, rc, etc. types of releases.
-#    After the prerelease is created, you need to make your changes on the release page at the relevant
-#    Github page and publish your release.
-#
-# b) Creating/updating the "latest" prerelease when you push to your default branch.
-#
-#    This type of prelease is useful to make your bleeding-edge binaries available to advanced users.
-#
-# The workflow will not run if there is no tag pushed with a "v" prefix and no change pushed to your
-# default branch.
-on: push
+# The Ignite scaffold this replaces ran on every push and would have published
+# main as a public "latest" release. No run of it ever succeeded. It used
+# whatever ignitehq/cli:latest was that day, and Ignite v30 moved the Cosmos
+# commands from `ignite chain` to `ignite cosmos chain`. The build is now
+# `make release`, which needs only the Go toolchain.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
 
 jobs:
-  might_release:
+  draft:
+    name: Draft release
     runs-on: ubuntu-latest
+    permissions:
+      # Creating a release, draft or not, needs this.
+      contents: write
     steps:
-      - name: Checkout
+      - name: Check out source
         uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
         with:
-          fetch-depth: 0
-
-      - name: Prepare Release Variables
-        id: vars
-        uses: ignite/cli/actions/release/vars@main
-
-      - name: Issue Release Assets
-        uses: ignite/cli/actions/cli@main
-        if: ${{ steps.vars.outputs.should_release == 'true' }}
-        with:
-          args: chain build --release --release.prefix ${{ steps.vars.outputs.tarball_prefix }} -t linux:amd64 -t darwin:amd64 -t darwin:arm64 -y
+          go-version: "stable"
+          check-latest: true
+      - name: Build
+        run: make release VERSION="$GITHUB_REF_NAME"
+      - name: Create the draft
         env:
-          DO_NOT_TRACK: 1
-          GOFLAGS: "-buildvcs=false"
-
-      - name: Delete the "latest" Release
-        uses: dev-drprasad/delete-tag-and-release@v0.2.1
-        if: ${{ steps.vars.outputs.is_release_type_latest == 'true' }}
-        with:
-          tag_name: ${{ steps.vars.outputs.tag_name }}
-          delete_release: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Publish the Release
-        uses: softprops/action-gh-release@v1
-        if: ${{ steps.vars.outputs.should_release == 'true' }}
-        with:
-          tag_name: ${{ steps.vars.outputs.tag_name }}
-          files: release/*
-          prerelease: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME"
+          release/*.tar.gz release/checksums.txt
+          --draft --prerelease --verify-tag
+          --title "$GITHUB_REF_NAME"
+          --notes "Built from $GITHUB_SHA. Not published: review before making it public."
