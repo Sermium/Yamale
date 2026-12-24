@@ -36,8 +36,11 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: "stable"
-          check-latest: true
+          # The toolchain go.mod names, not the newest one. Each .pb.go carries its
+          # descriptor gzipped, and Go 1.27 compresses the same bytes differently
+          # from 1.26, so with "stable" a Go release made 143 unchanged files fail
+          # the diff below. Moving the toolchain in go.mod means regenerating.
+          go-version-file: go.mod
       - name: Lint
         run: make proto-lint
       - name: Regenerate and diff
