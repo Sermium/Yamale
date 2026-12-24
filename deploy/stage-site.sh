@@ -85,6 +85,8 @@ done
 missing=
 for link in $(grep -oE 'class="app-link[^"]*" href="[^"]+"' "$clients/site/index.html" \
               | grep -oE 'href="[^"]+"' | sed 's/href=//;s/"//g' | sort -u); do
+  # An app on its own hostname is deployed separately and is not in this bundle.
+  case $link in http://*|https://*) continue ;; esac
   # Only the first segment. /wallet/faucet and /safe/operations are routes
   # inside an app, not directories of their own.
   top=${link#/}; top=${top%%/*}

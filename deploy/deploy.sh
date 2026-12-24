@@ -173,7 +173,10 @@ echo "==> verifying on the public hostname: $PUBLIC"
 fail=0
 check() { # path, expected code, what it proves
   local code
-  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$PUBLIC$1" || echo 000)
+  # The menu also links apps on their own hostname; those arrive as full URLs.
+  local url=$PUBLIC$1
+  case $1 in http://*|https://*) url=$1 ;; esac
+  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$url" || echo 000)
   if [ "$code" = "$2" ]; then
     printf '    ok   %-3s %-52s %s\n' "$code" "$1" "$3"
   else
