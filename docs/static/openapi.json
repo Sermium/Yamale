@@ -268,6 +268,94 @@
         ]
       }
     },
+    "/yamale/blockchain/alias/v1/pq_binding/{address}": {
+      "get": {
+        "operationId": "Query_PQBinding",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/QueryPQBindingResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "address",
+            "description": "address is the account whose binding is wanted.",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "Query"
+        ]
+      }
+    },
+    "/yamale/blockchain/alias/v1/pq_bindings": {
+      "get": {
+        "operationId": "Query_PQBindings",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/QueryPQBindingsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "pagination.key",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "byte"
+          },
+          {
+            "name": "pagination.offset",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "uint64"
+          },
+          {
+            "name": "pagination.limit",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "uint64"
+          },
+          {
+            "name": "pagination.count_total",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
+          },
+          {
+            "name": "pagination.reverse",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
+          }
+        ],
+        "tags": [
+          "Query"
+        ]
+      }
+    },
     "/yamale/blockchain/alias/v1/regulator/{country}": {
       "get": {
         "operationId": "Query_Regulator",
@@ -8533,6 +8621,29 @@
         }
       }
     },
+    "QueryPQBindingResponse": {
+      "type": "object",
+      "properties": {
+        "binding": {
+          "$ref": "#/definitions/v1.PQBinding"
+        }
+      }
+    },
+    "QueryPQBindingsResponse": {
+      "type": "object",
+      "properties": {
+        "bindings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1.PQBinding"
+          }
+        },
+        "pagination": {
+          "$ref": "#/definitions/PageResponse"
+        }
+      }
+    },
     "QueryParamsResponse": {
       "type": "object",
       "properties": {
@@ -10218,6 +10329,38 @@
           "$ref": "#/definitions/OrderState"
         },
         "placed_at": {
+          "type": "string",
+          "format": "int64"
+        }
+      }
+    },
+    "v1.PQBinding": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "secp256k1_public_key": {
+          "type": "string",
+          "format": "byte"
+        },
+        "xwing_public_key": {
+          "type": "string",
+          "format": "byte"
+        },
+        "mldsa65_public_key": {
+          "type": "string",
+          "format": "byte"
+        },
+        "secp256k1_signature": {
+          "type": "string",
+          "format": "byte"
+        },
+        "mldsa65_signature": {
+          "type": "string",
+          "format": "byte"
+        },
+        "bound_height": {
           "type": "string",
           "format": "int64"
         }

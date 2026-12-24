@@ -376,6 +376,11 @@ export function statusToJSON(object: Status): string {
  * deadline as easy to overlook as the one without.
  */
 export const CovenantKind = {
+  /**
+   * COVENANT_KIND_UNSPECIFIED - Never stored. The zero value only appears on a message that forgot to say
+   * what it is publishing, and the keeper refuses it: a notice filed under no kind
+   * is one a holder cannot tell from an announcement.
+   */
   COVENANT_KIND_UNSPECIFIED: 0,
   /** COVENANT_KIND_FINANCIAL_STATEMENTS - Annual or interim accounts. The undertaking most holders were sold. */
   COVENANT_KIND_FINANCIAL_STATEMENTS: 1,

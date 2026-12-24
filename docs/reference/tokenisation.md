@@ -688,7 +688,7 @@ The distinction is the point. A general assembly notice with a date is something
 
 | Value | Meaning |
 | --- | --- |
-| `COVENANT_KIND_UNSPECIFIED` |  |
+| `COVENANT_KIND_UNSPECIFIED` | Never stored. The zero value only appears on a message that forgot to say what it is publishing, and the keeper refuses it: a notice filed under no kind is one a holder cannot tell from an announcement. |
 | `COVENANT_KIND_FINANCIAL_STATEMENTS` | Annual or interim accounts. The undertaking most holders were sold. |
 | `COVENANT_KIND_STRUCTURE_CHANGE` | A change to the structure itself: a new subsidiary, a redomiciliation, a change of control at the operating company. What a holder bought into is not what it was. |
 | `COVENANT_KIND_DIVIDEND_NOTICE` | A distribution declared: the amount, the period it covers, and when it will be paid. Published BEFORE the money moves, so a holder can check the payment against what was announced rather than the other way round. |

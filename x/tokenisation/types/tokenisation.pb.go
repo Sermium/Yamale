@@ -240,6 +240,9 @@ func (Status) EnumDescriptor() ([]byte, []int) {
 type CovenantKind int32
 
 const (
+	// Never stored. The zero value only appears on a message that forgot to say
+	// what it is publishing, and the keeper refuses it: a notice filed under no kind
+	// is one a holder cannot tell from an announcement.
 	COVENANT_KIND_UNSPECIFIED CovenantKind = 0
 	// Annual or interim accounts. The undertaking most holders were sold.
 	COVENANT_KIND_FINANCIAL_STATEMENTS CovenantKind = 1

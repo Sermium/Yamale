@@ -30,6 +30,9 @@ const _ = proto.GoGoProtoPackageIsVersion3 // please upgrade the proto package
 type Side int32
 
 const (
+	// Never stored. The zero value is what an order that forgot to say which way it
+	// points looks like, and the keeper refuses it rather than defaulting — either
+	// default would escrow the wrong asset for half the people who made the mistake.
 	SIDE_UNSPECIFIED Side = 0
 	// Buying. The money is escrowed, at the trader's own limit price.
 	SIDE_BID Side = 1
@@ -97,6 +100,8 @@ func (ListingState) EnumDescriptor() ([]byte, []int) {
 type AuctionState int32
 
 const (
+	// Never stored on an auction that exists. An auction is created OPEN, and a
+	// genesis carrying one with no state is refused.
 	AUCTION_STATE_UNSPECIFIED AuctionState = 0
 	// Running. Shares escrowed; the best bid's money escrowed with them.
 	AUCTION_STATE_OPEN AuctionState = 1
@@ -134,6 +139,8 @@ func (AuctionState) EnumDescriptor() ([]byte, []int) {
 type OrderState int32
 
 const (
+	// Never stored on an order that exists. An order is created OPEN, and a genesis
+	// carrying one with no state is refused.
 	ORDER_STATE_UNSPECIFIED OrderState = 0
 	// Resting with something still to fill. Only an OPEN order is in the book
 	// index, which is what makes the index a list of what can actually be

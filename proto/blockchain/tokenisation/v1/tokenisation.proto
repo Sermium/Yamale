@@ -495,6 +495,9 @@ message PeriodRate {
 enum CovenantKind {
   option (gogoproto.goproto_enum_prefix) = false;
 
+  // Never stored. The zero value only appears on a message that forgot to say
+  // what it is publishing, and the keeper refuses it: a notice filed under no kind
+  // is one a holder cannot tell from an announcement.
   COVENANT_KIND_UNSPECIFIED = 0;
 
   // Annual or interim accounts. The undertaking most holders were sold.

@@ -13,6 +13,11 @@ export const protobufPackage = "blockchain.market.v1";
 
 /** Side is which way a resting order points. */
 export const Side = {
+  /**
+   * SIDE_UNSPECIFIED - Never stored. The zero value is what an order that forgot to say which way it
+   * points looks like, and the keeper refuses it rather than defaulting — either
+   * default would escrow the wrong asset for half the people who made the mistake.
+   */
   SIDE_UNSPECIFIED: 0,
   /** SIDE_BID - Buying. The money is escrowed, at the trader's own limit price. */
   SIDE_BID: 1,
@@ -124,6 +129,10 @@ export function listingStateToJSON(object: ListingState): string {
 
 /** AuctionState is where an auction has got to. */
 export const AuctionState = {
+  /**
+   * AUCTION_STATE_UNSPECIFIED - Never stored on an auction that exists. An auction is created OPEN, and a
+   * genesis carrying one with no state is refused.
+   */
   AUCTION_STATE_UNSPECIFIED: 0,
   /** AUCTION_STATE_OPEN - Running. Shares escrowed; the best bid's money escrowed with them. */
   AUCTION_STATE_OPEN: 1,
@@ -189,6 +198,10 @@ export function auctionStateToJSON(object: AuctionState): string {
 
 /** OrderState is where a book order has got to. */
 export const OrderState = {
+  /**
+   * ORDER_STATE_UNSPECIFIED - Never stored on an order that exists. An order is created OPEN, and a genesis
+   * carrying one with no state is refused.
+   */
   ORDER_STATE_UNSPECIFIED: 0,
   /**
    * ORDER_STATE_OPEN - Resting with something still to fill. Only an OPEN order is in the book

@@ -383,7 +383,7 @@ AuctionState is where an auction has got to.
 
 | Value | Meaning |
 | --- | --- |
-| `AUCTION_STATE_UNSPECIFIED` |  |
+| `AUCTION_STATE_UNSPECIFIED` | Never stored on an auction that exists. An auction is created OPEN, and a genesis carrying one with no state is refused. |
 | `AUCTION_STATE_OPEN` | Running. Shares escrowed; the best bid's money escrowed with them. |
 | `AUCTION_STATE_SETTLED` | Closed out. Either the winner has their shares and the seller their money, or nobody bid and the shares went back. |
 | `AUCTION_STATE_CANCELLED` | Withdrawn before anybody bid. After the first bid a seller cannot withdraw — see Auction.best_bidder. |
@@ -405,7 +405,7 @@ OrderState is where a book order has got to.
 
 | Value | Meaning |
 | --- | --- |
-| `ORDER_STATE_UNSPECIFIED` |  |
+| `ORDER_STATE_UNSPECIFIED` | Never stored on an order that exists. An order is created OPEN, and a genesis carrying one with no state is refused. |
 | `ORDER_STATE_OPEN` | Resting with something still to fill. Only an OPEN order is in the book index, which is what makes the index a list of what can actually be crossed rather than a history. |
 | `ORDER_STATE_FILLED` | Nothing left to fill. Kept rather than deleted, because an order is the only record of a price somebody agreed to. |
 | `ORDER_STATE_CANCELLED` | Withdrawn, with whatever had not filled returned. |
@@ -416,7 +416,7 @@ Side is which way a resting order points.
 
 | Value | Meaning |
 | --- | --- |
-| `SIDE_UNSPECIFIED` |  |
+| `SIDE_UNSPECIFIED` | Never stored. The zero value is what an order that forgot to say which way it points looks like, and the keeper refuses it rather than defaulting — either default would escrow the wrong asset for half the people who made the mistake. |
 | `SIDE_BID` | Buying. The money is escrowed, at the trader's own limit price. |
 | `SIDE_ASK` | Selling. The shares are escrowed. |
 
