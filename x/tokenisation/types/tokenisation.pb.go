@@ -635,7 +635,7 @@ type Vault struct {
 	// its own amount from `held` into here in the same write. So for every
 	// vehicle, at every height,
 	//
-	//   supply(div/<asset>/<SYMBOL>)  ==  dividend_reserve.AmountOf(denom)
+	//	supply(div/<asset>/<SYMBOL>)  ==  dividend_reserve.AmountOf(denom)
 	//
 	// and the exchange, which burns and pays 1:1 out of this figure alone, cannot
 	// run dry against a correctly-funded vehicle. Held as a count rather than

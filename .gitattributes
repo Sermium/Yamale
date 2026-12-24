@@ -13,6 +13,12 @@
 # because renormalising everything would produce one enormous diff that hides
 # whatever is in it.
 
+# The protobuf sources those outputs are generated from. gofmt lays out an
+# indented comment line differently when it ends in a carriage return, so a CRLF
+# checkout generated a tokenisation.pb.go that CI's LF checkout did not, and the
+# committed file failed proto-check without anything having changed.
+proto/**             text eol=lf
+
 # Protobuf output, guarded by proto-check.
 x/**/*.pb.go         text eol=lf
 x/**/*.pb.gw.go      text eol=lf
