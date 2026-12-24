@@ -494,6 +494,9 @@ func TestTheSDKsTransactionPassesTheAnteChain(t *testing.T) {
 
 	raw, err := hex.DecodeString(v.Tx)
 	require.NoError(t, err)
+	// The only transaction in this file that names a fee: the SDK writes one
+	// even when it is zero, and the settlement profile asks who issues it.
+	w.makeFeePayable(raw, "uyml")
 	ctx, err := w.runBytes(w.ctx, raw, false)
 	require.NoError(t, err)
 	require.Equal(t, []string{v.Address}, signedEvents(ctx))
