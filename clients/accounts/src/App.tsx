@@ -25,6 +25,7 @@ import { CancelReset, ChangePassword, ForgotPassword, leaveResetCopy, pqContext 
 import { parseCancelLink, pendingReset } from '../../shared/account/reset.ts';
 import { PasswordField } from '../../shared/account/PasswordField.tsx';
 import { PqKeyBanner } from '../../shared/account/PqKeyBanner.tsx';
+import { SelfCustodyBanner } from '../../shared/account/SelfCustodyBanner.tsx';
 import { forgetPq, heldSecret, staleHere, startFirstOpen, subscribePq } from '../../shared/account/pqstate.ts';
 
 const SERVICES: Services = { custodianUrl: '/api/custodian', recoveryUrl: '/api/recovery' };
@@ -283,6 +284,7 @@ export function App() {
           </header>
           {back}
           <PqKeyBanner className="note note--warn" buttonClass="btn" fieldClass="field field--code" />
+          <SelfCustodyBanner className="note note--warn" buttonClass="btn" />
           {body}
           {back}
         </main>

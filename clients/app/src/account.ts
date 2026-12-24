@@ -44,7 +44,7 @@ import {
 } from '../../shared/account/pqstate.ts';
 
 /** The account services, reached through this host like every Yamale app. */
-const SERVICES: Services = { custodianUrl: '/api/custodian', recoveryUrl: '/api/recovery' };
+export const SERVICES: Services = { custodianUrl: '/api/custodian', recoveryUrl: '/api/recovery' };
 
 /** The chain the account services and the accounts API sign for. */
 const CHAIN_ID = 'yamale-devnet-2';

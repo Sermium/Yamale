@@ -27,6 +27,7 @@ import * as market from './generated/blockchain/market/v1/tx.ts';
 import * as netting from './generated/blockchain/netting/v1/tx.ts';
 import * as oracle from './generated/blockchain/oracle/v1/tx.ts';
 import * as paymsg from './generated/blockchain/paymsg/v1/tx.ts';
+import * as selfcustody from './generated/blockchain/selfcustody/v1/tx.ts';
 import * as stablecoin from './generated/blockchain/stablecoin/v1/tx.ts';
 import * as tokenisation from './generated/blockchain/tokenisation/v1/tx.ts';
 import * as treasury from './generated/blockchain/treasury/v1/tx.ts';
@@ -113,6 +114,12 @@ export const CHAIN_MESSAGE_TYPES: ReadonlyArray<[string, GeneratedType]> = [
   ['/blockchain.enforcement.v1.MsgReverseCase', enforcement.MsgReverseCase],
   ['/blockchain.enforcement.v1.MsgEmergencyFreeze', enforcement.MsgEmergencyFreeze],
   ['/blockchain.enforcement.v1.MsgEmergencyRelease', enforcement.MsgEmergencyRelease],
+
+  // Taking one's own key: ask, wait, confirm. The Wallet refuses to add a second
+  // signature to the first and last for another application (pqtx.ts).
+  ['/blockchain.selfcustody.v1.MsgRequestDisclosure', selfcustody.MsgRequestDisclosure],
+  ['/blockchain.selfcustody.v1.MsgCancelDisclosure', selfcustody.MsgCancelDisclosure],
+  ['/blockchain.selfcustody.v1.MsgConfirmDisclosure', selfcustody.MsgConfirmDisclosure],
 
   // Validator onboarding
   ['/blockchain.validatorgov.v1.MsgApplyValidator', validatorgov.MsgApplyValidator],

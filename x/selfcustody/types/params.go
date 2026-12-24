@@ -17,11 +17,15 @@ import (
 // acknowledgement is recorded as a hash and not as a version string. Anybody
 // can recompute this and check what a given holder actually accepted.
 //
-//go:embed acknowledgement-v1.md
+// Version 1 (docs/legal/key-disclosure-acknowledgement-v1.md) described the
+// threshold accounts removed in September 2026: a key that had never existed in
+// one piece. Nobody accepted it. Version 2 describes the sealed accounts.
+//
+//go:embed acknowledgement-v2.md
 var AcknowledgementText string
 
 // AcknowledgementVersion names the text above.
-const AcknowledgementVersion = "2026-09-1"
+const AcknowledgementVersion = "2026-12-1"
 
 // AcknowledgementHash is the sha256 of the embedded text, hex encoded.
 //

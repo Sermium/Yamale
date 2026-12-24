@@ -351,7 +351,9 @@ func TestPublishedHashMatchesTheShippedText(t *testing.T) {
 
 	// The text must say what it is for. A warning that omits the one fact that
 	// makes this irreversible is not the warning this module claims to publish.
-	require.Contains(t, types.AcknowledgementText, "There is no seed phrase")
+	require.Contains(t, types.AcknowledgementText, "The key cannot be cancelled or changed")
+	require.Contains(t, types.AcknowledgementText, "The post-quantum protection ends")
+	require.Contains(t, types.AcknowledgementText, types.AcknowledgementVersion)
 }
 
 /* ========================================================================== */

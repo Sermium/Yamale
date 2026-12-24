@@ -8,6 +8,7 @@
  */
 import { ChainSigner, translateError, type TranslatedError } from '@yamale/chain';
 import { pqCosigner } from '../../shared/account/pqcosigner.ts';
+import type { Message, Sent } from '../../shared/account/selfcustody.ts';
 import type { Signer } from './account.ts';
 import { MEMO_LIMIT } from './iso.ts';
 
@@ -215,6 +216,12 @@ export async function disputeEscrow(account: Signer, lockId: string, reason: str
     value: { party, lockId, reason },
   }], '', 200_000);
   return { ok: res.succeeded, code: res.code };
+}
+
+/** One step of taking the account's own key (shared/account/selfcustody.ts), signed with both keys. */
+export async function submitStep(account: Signer, message: Message): Promise<Sent> {
+  const res = await signerFor(account).submit([message], '', 200_000);
+  return { ok: res.succeeded, message: res.error?.message, next: res.error?.nextStep };
 }
 
 /** Every escrow this account is a party to, read from the chain. */

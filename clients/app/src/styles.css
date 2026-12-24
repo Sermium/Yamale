@@ -924,3 +924,23 @@ body {
 .form label.check { display: flex; align-items: center; gap: var(--sp-2); }
 .form label.check input { width: auto; }
 .card .code { overflow-wrap: anywhere; }
+
+/* The self-custody terms (TakeKey.tsx): a document inside a card, so it scrolls
+   on its own instead of making the settings page three screens longer. */
+.takekey { display: grid; gap: var(--sp-3); }
+.terms {
+  max-height: 20rem; overflow-y: auto; padding: var(--sp-3);
+  border: 1px solid var(--border); border-radius: 8px; background: var(--bg);
+  font-size: var(--step--1); line-height: 1.5;
+}
+.terms h4, .terms h5 { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--step-0); }
+.terms h4:first-child { margin-top: 0; }
+.terms p, .terms ul, .terms ol { margin: 0 0 var(--sp-2); }
+.terms ul, .terms ol, .terms__points { padding-inline-start: 1.2rem; }
+.terms__points { margin: 0; display: grid; gap: var(--sp-1); font-size: var(--step-0); }
+/* A sentence somebody agrees to is read, not scanned like a field label. */
+.form label.check span { font: inherit; letter-spacing: normal; text-transform: none; color: var(--text); }
+.form label.check { align-items: start; }
+.form label.check input { margin-top: 0.3em; }
+/* A link dressed as a button is inline, and ran into the text above it. */
+.card a.ghost { display: inline-block; margin-top: var(--sp-2); }

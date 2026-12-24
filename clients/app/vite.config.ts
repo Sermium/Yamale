@@ -15,6 +15,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5377,
+    // The self-custody terms are read from the chain's own source (TakeKey.tsx).
+    fs: { allow: ['..', '../../x/selfcustody/types'] },
     proxy: {
       // The account services, shared by every Yamale app, reached as in production.
       '/api/custodian': { target: process.env.YAMALE_ACCOUNTS ?? 'https://pay.yamaletech.com', changeOrigin: true },

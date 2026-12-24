@@ -353,6 +353,21 @@ export async function changePassword(services: Services, email: string, secret: 
 
 /* ---------------------------------------------------------------- watching and stopping */
 
+/**
+ * Ask the custodian to email the owner about a self-custody step
+ * (tools/custodian/selfcustody.go). The date is under the signature.
+ */
+export async function selfCustodyNotice(services: Services, email: string, secret: Uint8Array,
+  stage: 'requested' | 'cancelled' | 'confirmed', eligibleAt: number, lang: string,
+  fetchImpl: typeof fetch = fetch): Promise<'sent' | 'too-soon' | 'failed'> {
+  const date = new Uint8Array(8);
+  new DataView(date.buffer).setBigUint64(0, BigInt(eligibleAt), false);
+  const signed = await keySigned(secret, `selfcustody-${stage}`, email, '', date);
+  const out = await post(fetchImpl, `${services.custodianUrl}/v1/selfcustody/notice`,
+    { email: canonicalEmail(email), stage, eligible_at: eligibleAt, lang, ...signed });
+  return out.ok ? 'sent' : out.status === 429 ? 'too-soon' : 'failed';
+}
+
 /** Whether a reset is open for this account, asked by a signed-in device. */
 export async function resetStatus(services: Services, email: string, secret: Uint8Array,
   fetchImpl: typeof fetch = fetch): Promise<{ open: boolean; id?: string; readyAt?: number; hasCopy: boolean } | null> {

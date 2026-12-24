@@ -33,6 +33,8 @@ import * as ramp from './ramp.ts';
 import * as ledger from './ledger.ts';
 import { PasswordField } from '../../shared/account/PasswordField.tsx';
 import { PqKeyBanner } from '../../shared/account/PqKeyBanner.tsx';
+import { SelfCustodyBanner } from '../../shared/account/SelfCustodyBanner.tsx';
+import { TakeKey } from './TakeKey.tsx';
 import { EmailSend, ReceivePanel } from './EmailTransfer.tsx';
 import { AskUser, IncomingRequests } from './Requests.tsx';
 import { pendingReceive } from './emailTransfer.ts';
@@ -62,6 +64,9 @@ export function App() {
   // changes, which is what the reload used to accomplish.
   useLocale();
   const [screen, setScreen] = useState<'home' | 'pay' | 'change' | 'contacts' | 'settings'>('home');
+  // Raised by the banner about a request for the account's key: Settings then
+  // opens on that card. Counted, so pressing it again on Settings works too.
+  const [toKey, setToKey] = useState(0);
 
   // Top up on sign-in so a demonstration never dies on an empty balance.
   // Only currencies holding nothing are touched, so figures somebody arranged
@@ -108,15 +113,16 @@ export function App() {
             <main className="screen">
               <PqKeyBanner className="notice" buttonClass="primary" fieldClass=""
                            onSignInWithYamale={canSignInWithYamale() ? () => signInWithYamale('/app/') : undefined} />
+              <SelfCustodyBanner className="notice notice--bad" buttonClass="primary" onOpen={() => { setToKey((n) => n + 1); setScreen('settings'); }} />
               <ReceivePanel signer={signer} />
               {previous && <MovePrevious previous={previous} signer={signer} onDone={() => setPrevious(null)} />}
               {screen === 'home' && <Home signer={signer} refresh={topUpDone} topping={topping} />}
               {screen === 'pay' && <Transfer signer={signer} />}
               {screen === 'change' && <Exchange signer={signer} />}
               {screen === 'contacts' && <Contacts />}
-              {screen === 'settings' && <Settings signer={signer} onClosed={() => { signOut(); signer.dispose(); setSigner(null); }} />}
+              {screen === 'settings' && <Settings key={toKey} toKey={toKey > 0} signer={signer} onClosed={() => { signOut(); signer.dispose(); setSigner(null); }} />}
             </main>
-            <TabBar current={screen} onChange={setScreen} />
+            <TabBar current={screen} onChange={(s) => { setToKey(0); setScreen(s); }} />
           </>
         ) : (
           <Welcome onSignedIn={(s, p) => { setSigner(s); setPrevious(p ?? null); }} />
@@ -1020,11 +1026,11 @@ function Contacts() {
  * people already use: a message, an email, a photograph of a screen. None of
  * them need to be secure, because an ID is public by design.
  */
-function Settings({ signer, onClosed }: { signer: Signer; onClosed: () => void }) {
+function Settings({ signer, onClosed, toKey }: { signer: Signer; onClosed: () => void; toKey: boolean }) {
   const [userId, setUserId] = useState('');
   const [copied, setCopied] = useState(false);
   const [showQr, setShowQr] = useState(false);
-  const [pane, setPane] = useState<'id' | 'currency' | 'app'>('id');
+  const [pane, setPane] = useState<'id' | 'currency' | 'app'>(toKey ? 'app' : 'id');
   const [denom, setDenom] = useState(defaultDenom());
   const [expert, setExpert] = useState(() => localStorage.getItem('yamale.app.expert') === '1');
   const [theme, setThemeState] = useState<'system' | 'light' | 'dark'>(
@@ -1276,6 +1282,8 @@ function Settings({ signer, onClosed }: { signer: Signer; onClosed: () => void }
           )}
         </>
       )}
+        {/* An old account of this app already has its phrase, which is the same thing. */}
+        {!signer.hasPhrase && <TakeKey signer={signer} show={toKey} />}
         <CloseAccount signer={signer} onClosed={onClosed} />
         </>
       )}

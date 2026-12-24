@@ -355,6 +355,8 @@ func main() {
 	guarded.Handle("POST /v1/reset/claim", fast(s.handleResetClaim))
 	guarded.Handle("POST /v1/reset/deposit", fast(s.handleResetDeposit))
 	guarded.HandleFunc("POST /v1/password", s.handlePassword)
+	// The email that announces a self-custody step (selfcustody.go).
+	guarded.Handle("POST /v1/selfcustody/notice", fast(s.handleSelfCustodyNotice))
 	// Which account an email opens: the accounts API only, by token (lookup.go).
 	guarded.Handle("POST /v1/internal/address", fast(s.handleLookup))
 	guarded.Handle("POST /v1/enrol/start", fast(handleEnrolGone))

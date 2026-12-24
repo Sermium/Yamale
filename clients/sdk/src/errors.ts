@@ -60,6 +60,36 @@ const RULES: Rule[] = [
     }),
   },
   {
+    // x/selfcustody code 5.
+    match: /the waiting period has not run/i,
+    translate: () => ({
+      message: 'It is too early to confirm',
+      reason: 'The chain makes everybody wait, so that a request made on a stolen device can be noticed. Nothing was sent.',
+      nextStep: 'Come back after the date shown, or cancel the request.',
+      retryable: true,
+    }),
+  },
+  {
+    // x/selfcustody code 6.
+    match: /this request has lapsed and must be made again/i,
+    translate: () => ({
+      message: 'The request has lapsed',
+      reason: 'It was not confirmed in time, so nothing has changed on the account.',
+      nextStep: 'Ask again if you still want the key.',
+      retryable: false,
+    }),
+  },
+  {
+    // x/selfcustody code 7: governance published another text since.
+    match: /that is not the warning this chain publishes/i,
+    translate: () => ({
+      message: 'The terms have changed',
+      reason: 'The chain now publishes another text than the one you were shown. Nothing was sent.',
+      nextStep: 'Reload the app and read the new terms.',
+      retryable: false,
+    }),
+  },
+  {
     match: /not a valid post-quantum signature of this transaction/i,
     translate: () => ({
       message: 'The second signature was not accepted',

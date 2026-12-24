@@ -5,6 +5,7 @@ import { AccountScreen, UnlockGate } from './account/Account.tsx';
 import { MoveIn } from './account/MoveIn.tsx';
 import { SessionProvider, useSession } from './account/session.tsx';
 import { PqKeyBanner } from '../../shared/account/PqKeyBanner.tsx';
+import { SelfCustodyBanner } from '../../shared/account/SelfCustodyBanner.tsx';
 import { canSignInWithYamale, signInWithYamale } from '../../shared/account/handoff.ts';
 import { NamesBridge } from './account/profile.tsx';
 import { ActionStatus, useAction } from './actions/useAction.tsx';
@@ -133,6 +134,7 @@ export function App() {
             <OnlyOnThisDevice />
             <PqKeyBanner className="banner banner--warn devicebanner" buttonClass="btn" fieldClass="field field--code"
                          onSignInWithYamale={canSignInWithYamale() ? () => signInWithYamale('/account') : undefined} />
+            <SelfCustodyBanner className="banner banner--warn devicebanner" buttonClass="btn" />
             <Routes>
               <Route path="/" element={<Home />} />
               <Route path="/verify" element={<Search />} />
