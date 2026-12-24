@@ -295,6 +295,10 @@ proto-ts:
 	@#
 	@# Pinned to the same commit buf.lock records, so the output does not change
 	@# under us when the module is updated upstream.
+	@#
+	@# The download is for a clean machine. Building buf does not need the SDK,
+	@# so without it the module cache holds no SDK to read protos from.
+	@go mod download github.com/cosmos/cosmos-sdk
 	@go tool github.com/bufbuild/buf/cmd/buf generate $(COSMOS_SDK_PROTO) --template proto/buf.gen.ts.yaml --path $(COSMOS_SDK_PROTO)/cosmos/nft/v1beta1
 	@go tool github.com/bufbuild/buf/cmd/buf generate buf.build/cosmos/cosmos-sdk:65fa41963e6a41dd95a35934239029df --template proto/buf.gen.ts.yaml --path cosmos/feegrant/v1beta1 --path cosmos/bank/v1beta1
 	@go tool github.com/bufbuild/buf/cmd/buf generate --template proto/buf.gen.ts.yaml
