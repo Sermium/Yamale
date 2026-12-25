@@ -5,8 +5,6 @@ package app
 import (
 	appv1alpha1 "cosmossdk.io/api/cosmos/app/v1alpha1"
 	authmodulev1 "cosmossdk.io/api/cosmos/auth/module/v1"
-
-	ammtypes "yamale/blockchain/x/amm/types"
 )
 
 // x/syndicate is not linked into the settlement profile.
@@ -40,5 +38,6 @@ func (app *App) syndicateDepinjectOutputs() []any { return nil }
 // No module, no deal tokens, nothing to settle or to gate.
 func (app *App) registerSyndicateSendRestriction() {}
 
-// And no deal tokens for the AMM to refuse.
-func (app *App) syndicateRestrictedDenoms() []ammtypes.RestrictedDenomKeeper { return nil }
+// There is no syndicateRestrictedDenoms here. Only restricted_denoms.go calls
+// it, which this profile does not compile, and its return type is x/amm's: a
+// stub would link x/amm into the one build that must not carry it.

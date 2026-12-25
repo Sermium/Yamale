@@ -17,6 +17,10 @@ func TestTheFeeDenomGateIsAbsentFromThisProfile(t *testing.T) {
 	require.Empty(t, app.profileAnteFeeDecorators())
 }
 
+// makeFeePayable has nothing to do where the fee is in the native token. See
+// profile_settlementfee_on_test.go for the profile that has none.
+func (w *pqWorld) makeFeePayable([]byte, string) {}
+
 // And the post handler still carries the builder fee split, which is the only
 // thing in it.
 func TestTheBuilderFeeSplitIsInThisProfilesPostHandler(t *testing.T) {
